@@ -120,7 +120,7 @@ python3 build.py
 
 - `src/template.html`: the page and the editor.
 - `src/shape.mjs`: reads a bare model's shape and proposes a skeleton. Points in, joints out, no drawing code.
-- `src/proc.mjs`: the movement (planted feet, wheels, wing beats, springs, ragdoll). It can be used on its own in
+- `src/proc.mjs`: the movement (planted feet, wheels, wing beats, flight height, parts a motor turns such as brushes and fans, springs, ragdoll). It can be used on its own in
   a three.js project to move a model the editor rigged.
 
 The checks open the page in a headless browser, rig each sample model, walk it, save it, validate the saved file

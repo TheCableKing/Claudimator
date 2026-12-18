@@ -76,6 +76,7 @@ export function makeProc(THREE) {
       c.level.some(s => s.bone === n) ||
       c.wheels.some(s => s.bone === n || s.caster === n) ||
       c.waves.some(s => s.bone === n) ||
+      (cfg.motors || []).some(s => s.bone === n) ||
       (c.hover && c.hover.bone === n) ||
       n === c.body;
     for (const [n, role] of roles) {
@@ -842,14 +843,47 @@ export function makeProc(THREE) {
         );
       }
       // parts that beat by themselves (wings): slower and smaller while it stays in place
+      const beat = cv('$beat', 1); // a clip can still the wings (0) or beat them harder
       for (const w of cfg.waves || []) {
-        const k = (w.still == null ? 1 : w.still) * (1 - m) + m,
+        const k = ((w.still == null ? 1 : w.still) * (1 - m) + m) * beat,
           a = Math.sin((this.t * (w.hz || 1) - (w.lag || 0)) * 2 * Math.PI) * k;
-        this._turn(w.bone, (w.x || 0) * a, (w.y || 0) * a, (w.z || 0) * a);
+        const o = w.off,
+          ok = Math.min(1, beat); // "off": where the beat is centered, away from the pose the model came in
+        this._turn(
+          w.bone,
+          (w.x || 0) * a + (o ? o[0] * ok : 0),
+          (w.y || 0) * a + (o ? o[1] * ok : 0),
+          (w.z || 0) * a + (o ? o[2] * ok : 0)
+        );
+      }
+      // parts a motor turns all the time (brushes, fans): degrees a second around each axis; a clip slows or stops them
+      // with "$motor" (1 = full speed, 0 = stopped), and they take a moment to spin up and down
+      if (cfg.motors && cfg.motors.length) {
+        const want = cv('$motor', 1);
+        this._motorV =
+          (this._motorV == null ? want : this._motorV) +
+          (want - (this._motorV == null ? want : this._motorV)) * Math.min(1, dt * 2.5);
+        this._motorA = this._motorA || {};
+        for (const w of cfg.motors) {
+          const A = (this._motorA[w.bone] = this._motorA[w.bone] || [0, 0, 0]);
+          A[0] = (A[0] + (w.x || 0) * this._motorV * dt) % 360;
+          A[1] = (A[1] + (w.y || 0) * this._motorV * dt) % 360;
+          A[2] = (A[2] + (w.z || 0) * this._motorV * dt) % 360;
+          this._turn(w.bone, A[0], A[1], A[2]);
+        }
       }
       // a body that hangs in the air: it rises and sinks slowly
-      if (cfg.hover && cfg.hover.amp)
-        this._shift(cfg.hover.bone, 0, cfg.hover.amp * Math.sin(this.t * (cfg.hover.hz || 0.45) * 2 * Math.PI), 0);
+      // "rise" is how high it flies above where the model stands; a clip brings it down with "$rise" (0 = landed)
+      if (cfg.hover && (cfg.hover.amp || cfg.hover.rise)) {
+        const up = cv('$rise', 1);
+        this._shift(
+          cfg.hover.bone,
+          0,
+          (cfg.hover.rise || 0) * up +
+            (cfg.hover.amp || 0) * Math.min(1, up) * Math.sin(this.t * (cfg.hover.hz || 0.45) * 2 * Math.PI),
+          0
+        );
+      }
       // parts that lag on a spring (arms, aerials): driven by the body's acceleration
       const ax = this.acc.dot(T1.set(1, 0, 0).applyQuaternion(ent.quaternion)),
         az = this.acc.dot(fwd);

@@ -1120,14 +1120,14 @@ async function rebuild() {
 const rigSay = (t) => { $('#rigMsg').textContent = t || ''; };
 // ---- a skeleton made from the shape (tools/editor/shape.mjs) ----
 /*SHAPE*/
-async function autoRig() {
+async function autoRig(given) { // given: a ready {kind, joints, notes} (scripted rigs), else the shape is read
   if (busy || origOn || !C) return false; const d = D(), K = KK(), names = boneNames();
   if (!d.made) return rigSay('This model came with a skeleton, so there is nothing to make. Move its joints or add bones instead.'), false;
   if (names.length > 1) return rigSay('It already has bones you added. Remove them (or press Undo) and "Rig it for me" starts from the bare model.'), false;
   setMode('bone'); lock(true, 'Reading the shape…'); await new Promise((r) => setTimeout(r, 30)); let made = null, stiff = 0;
   try {
     holdRest(); C.ent.updateMatrixWorld(true); const pts = surfacePoints(K, 60000);
-    const nl0 = +$('#rigLegs').value || 0, ty = $('#rigType').value; made = readShape(pts, names[0], { type: nl0 && ty === 'auto' ? 'legs' : ty, legs: nl0 });
+    const nl0 = +$('#rigLegs').value || 0, ty = $('#rigType').value; made = given && given.joints ? given : readShape(pts, names[0], { type: nl0 && ty === 'auto' ? 'legs' : ty, legs: nl0 });
     if (!made || !made.joints.length) { lock(false, ''); return rigSay('The shape could not be read. Add the bones by hand.'), false; }
     endGesture(); snap(); endGesture(); for (const j of made.joints) ed().rig.push({ op: 'add', name: j.name, parent: j.parent, role: j.role, at: j.at });
     lock(false, ''); await rebuild(); reskinAll(); if (undo.length && undo[undo.length - 1].skin) undo.pop(); // one Undo takes the bones and their skin back together
@@ -1360,8 +1360,11 @@ function step(dt) {
 function frame() {
   const w = $('#stage').clientWidth, h = $('#stage').clientHeight;
   if (renderer.domElement.width !== Math.round(w * renderer.getPixelRatio()) || renderer.domElement.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); placeHead(); }
-  ctl.update(); placeGiz(); renderer.render(scene, cam);
+  ctl.update(); placeGiz();
+  if (noMarks) { const o = [dots, pickDot, helper, giz].filter((x) => x && x.visible); for (const x of o) x.visible = false; renderer.render(scene, cam); for (const x of o) x.visible = true; return; } // pictures of the model alone (checks)
+  renderer.render(scene, cam);
 }
+let noMarks = false;
 let tPrev = performance.now();
 function loop(now) { const dt = Math.min(0.05, (now - tPrev) / 1000); tPrev = now; if (!manual) { step(dt); frame(); } requestAnimationFrame(loop); }
 
@@ -1427,7 +1430,7 @@ if (db) {
   await firstSnap('models', (id, r) => { if (r && typeof r.id === 'string' && /^U-[A-Za-z0-9-]{1,40}$/.test(r.id) && !DATA.creatures.some((c) => c.id === r.id)) newEntry(r); });
   await Promise.all([firstSnap('edits', load), firstSnap('skin', (id, r) => { if (r && r.id) (SKINDOC[r.id] = SKINDOC[r.id] || {})[r.mesh + '_' + r.part] = r; }), firstSnap('exports', (id, r) => { if (r && typeof r.id === 'string' && DATA.creatures.some((c) => c.id === r.id)) EXPORTS[r.id] = { id: r.id, asset: okId(r.asset), file: String(r.file || '').slice(0, 90), size: +r.size || 0, actions: +r.actions || 0, at: +r.at || 0 }; })]);
 }
-window.__ed = { autoRig, readShape, info: () => ({ geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, prog: renderer.info.programs.length }), loader, rebuildC: () => { applyJoints(); return C; }, pick, addGlb, buildGlb, saveGlb, jobOf, removeModel, addBone, glbParts, EXPORTS, BYTES, get busy() { return busy; }, get db() { return db; }, get inClaude() { return inClaude; }, step: (dt, n = 1) => { for (let i = 0; i < n; i++) step(dt); frame(); }, manual: (on) => { manual = on; }, get C() { return C; }, get mode() { return mode; }, EDIT, DATA, record, setMode, seek, THREE, cache, cam, K: KK,
+window.__ed = { marks: (on) => { noMarks = !on; }, autoRig, readShape, shapeNow: (o) => { holdRest(); C.ent.updateMatrixWorld(true); return readShape(surfacePoints(KK(), 60000), boneNames()[0], o || {}); }, cfgNow: () => JSON.parse(JSON.stringify(C.cfg)), info: () => ({ geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, prog: renderer.info.programs.length }), loader, rebuildC: () => { applyJoints(); return C; }, pick, addGlb, buildGlb, saveGlb, jobOf, removeModel, addBone, glbParts, EXPORTS, BYTES, get busy() { return busy; }, get db() { return db; }, get inClaude() { return inClaude; }, step: (dt, n = 1) => { for (let i = 0; i < n; i++) step(dt); frame(); }, manual: (on) => { manual = on; }, get C() { return C; }, get mode() { return mode; }, EDIT, DATA, record, setMode, seek, THREE, cache, cam, K: KK,
   sel: selBone, clip: (n) => { clipName = n; tNow = 0; playing = false; C.stopClip(); drawAll(); }, moveJoint, setPose, showOrig, rigOp, rebuild, ctl, boneNames, mirrorOf, ensureSkin, setHold, copyPose, pastePose, loopPose, giz, get stroke() { return stroke; }, hitAt, domBone, reskinAll, skinBack, spot, setTool, getW, packSkin, undo: () => { endGesture(); doUndo(); }, endGesture, snap,
   flushSaves: () => { if (saveT) save(true); if (skinT) saveSkin(true); } };
 if (DATA.creatures.length) await pick(0); else showEmpty();
