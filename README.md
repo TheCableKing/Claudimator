@@ -140,4 +140,8 @@ npm test
 
 ## License
 
-Public domain ([The Unlicense](LICENSE)). Use it for anything, no credit needed.
+Copyright (C) 2026 TheCableKing
+
+Claudimator is free software: you can use it, change it and share it under the terms of the
+[GNU General Public License, version 3](LICENSE). If you pass it on, changed or not, you must pass on the source
+under the same license. It comes with no warranty.
