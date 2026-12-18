@@ -1,0 +1,1437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bone and keyframe editor</title>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
+<style>
+:root { --bg:#1d2124; --panel:#262b2f; --line:#3a4146; --ink:#e8e4da; --dim:#a3a79f; --go:#7fc8a0; --warn:#e0a33c; --bad:#d9705f; --key:#e0a33c; }
+* { box-sizing:border-box; }
+html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow:hidden; }
+#app { display:grid; grid-template-rows:auto minmax(250px, 1fr) auto auto; height:100dvh; }
+header { display:flex; gap:6px; padding:8px 10px; padding-top:max(8px, env(safe-area-inset-top)); background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; align-items:center; }
+.tab { flex:0 0 auto; padding:7px 11px; border:1px solid var(--line); border-radius:8px; background:transparent; color:var(--dim); font:inherit; font-weight:600; cursor:pointer; white-space:nowrap; }
+.tab[aria-pressed="true"] { background:#4a3f2a; color:var(--ink); border-color:var(--warn); }
+.tab[aria-selected="true"] { background:#33393e; color:var(--ink); border-color:#59636a; }
+header .gap { flex:1 1 auto; }
+#app.empty #panel, #app.empty #time, #app.empty #asCame, #app.empty #mBone, #app.empty #mSkin, #app.empty #mAnim { display:none; }
+#stage.drop::after { content:"Drop the GLB file to add it"; position:absolute; inset:10px; display:grid; place-items:center; border:2px dashed var(--go); border-radius:12px; background:#1d2124cc; color:var(--ink); font-size:17px; pointer-events:none; }
+.note { flex:0 0 100%; font-size:12px; color:var(--dim); }
+#stage { position:relative; min-height:0; }
+#stage canvas { display:block; width:100%; height:100%; touch-action:none; }
+#status { position:absolute; left:10px; top:8px; right:10px; color:var(--dim); font-size:13px; pointer-events:none; text-shadow:0 1px 2px #000; }
+#sel { position:absolute; left:10px; bottom:8px; color:var(--ink); font-size:13px; pointer-events:none; text-shadow:0 1px 2px #000; }
+#legend { position:absolute; right:10px; bottom:8px; color:var(--dim); font-size:12px; pointer-events:none; text-shadow:0 1px 2px #000; }
+#legend i { display:inline-block; width:9px; height:9px; margin:0 4px 0 10px; }
+.seg { display:flex; flex-wrap:wrap; gap:6px; flex:0 0 100%; }
+#time { background:#22272a; border-top:1px solid var(--line); padding:8px 10px; }
+#time .bar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+#tl { margin-top:8px; max-height:15dvh; overflow-y:auto; border:1px solid var(--line); border-radius:8px; background:#1f2326; }
+.tr { display:grid; grid-template-columns:104px 1fr; align-items:center; border-bottom:1px solid #2c3236; min-height:30px; }
+.tr:last-child { border-bottom:0; }
+.tr .nm { padding:0 8px; font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:none; border:0; text-align:left; font:inherit; font-size:12px; cursor:pointer; height:30px; }
+.tr.on .nm { color:var(--ink); font-weight:600; }
+.tr.ro .nm { cursor:default; font-style:italic; }
+.lane { position:relative; height:30px; margin:0 12px; cursor:pointer; }
+.lane::before { content:""; position:absolute; left:0; right:0; top:50%; border-top:1px solid #343b40; }
+.k { position:absolute; top:50%; width:22px; height:22px; margin:-11px 0 0 -11px; padding:0; border:0; background:none; cursor:grab; touch-action:none; }
+.k::after { content:""; position:absolute; left:6px; top:6px; width:10px; height:10px; transform:rotate(45deg); background:#8c7440; border:1px solid #1b1e20; }
+.tr.on .k::after { background:var(--key); }
+.k.at::after { outline:2px solid var(--ink); }
+.tr.ro .k { cursor:default; } .tr.ro .k::after { background:#5a6268; }
+#head { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--go); pointer-events:none; }
+#tlwrap { position:relative; }
+#panel { background:var(--panel); border-top:1px solid var(--line); padding:10px; padding-bottom:max(10px, env(safe-area-inset-bottom)); max-height:30dvh; overflow-y:auto; }
+.row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px; }
+.lab { flex:0 0 100%; color:var(--dim); font-size:12px; margin-bottom:-2px; }
+button.b, select, input[type=text], input[type=number] { padding:8px 10px; min-height:38px; border:1px solid var(--line); border-radius:8px; background:#2f353a; color:var(--ink); font:inherit; }
+button.b { cursor:pointer; } button.b:hover { border-color:#6a747b; }
+button.b[aria-pressed="true"] { background:#3d4a43; border-color:var(--go); }
+button.b.warn { background:#3d2d2a; border-color:#7a4a41; }
+button.b:disabled { opacity:.45; cursor:default; }
+:focus-visible { outline:2px solid var(--warn); outline-offset:1px; }
+input[type=number] { width:76px; } select { max-width:100%; }
+.sl { display:grid; grid-template-columns:92px 1fr 70px; gap:8px; align-items:center; flex:0 0 100%; }
+.sl label { font-size:13px; } .sl input[type=range] { width:100%; accent-color:var(--key); min-height:28px; }
+.sl input[type=number] { width:70px; min-height:32px; padding:4px 6px; }
+textarea { flex:1 1 100%; min-height:56px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#1f2326; color:var(--ink); font:inherit; resize:vertical; }
+.help { color:var(--dim); font-size:13px; margin:0 0 10px; }
+#saved { color:var(--dim); font-size:12px; flex:0 0 100%; }
+[hidden] { display:none !important; }
+@media (max-width:899px) { #app.noTime #panel { max-height:46dvh; } }
+@media (min-width:900px) {
+  #app { grid-template-columns:1fr 400px; grid-template-rows:auto 1fr auto; }
+  header { grid-column:1 / 3; }
+  #panel { grid-column:2; grid-row:2 / 4; max-height:none; border-top:0; border-left:1px solid var(--line); padding:14px; }
+  #tl { max-height:30dvh; }
+  header { flex-wrap:nowrap; overflow-x:auto; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header><span id="tabs" role="tablist" aria-label="Model" style="display:contents"></span><button class="tab" id="addGlb" title="Add a GLB file of your own to edit">+ Add your GLB</button><input type="file" id="glbFile" accept=".glb,model/gltf-binary" hidden><span class="gap"></span>
+    <button class="tab" id="asCame" aria-pressed="false" title="Look at the model as it came, then press again for your version">As it came</button><button class="tab" id="mBone" aria-selected="true">1 Bones</button><button class="tab" id="mSkin" aria-selected="false">2 Skin</button><button class="tab" id="mAnim" aria-selected="false">3 Animate</button></header>
+  <div id="stage"><canvas id="c"></canvas><div id="status" role="status" aria-live="polite">Loading…</div><div id="sel"></div><div id="legend" hidden><i style="background:#7db8ff"></i>Where it was put <i style="background:#7fe0a8"></i>Moved by you <i style="background:#ffc24a"></i>Picked</div></div>
+  <div id="time">
+    <div class="bar">
+      <select id="clip" aria-label="Action"></select>
+      <button class="b" id="play">Play</button>
+      <button class="b" id="rep" aria-pressed="true">Repeat</button>
+      <button class="b" id="slow" aria-pressed="false">Quarter speed</button>
+      <button class="b" id="walk" aria-pressed="false">While walking</button>
+      <span id="tnow" style="color:var(--dim);font-size:13px;margin-left:auto"></span>
+    </div>
+    <div id="tlwrap"><div id="tl"></div></div>
+  </div>
+  <div id="panel">
+    <div id="pAnim" hidden>
+      <p class="help" id="animHelp">Tap a dot on the model (or pick a part below), drag the time line to a moment, then move a slider. A key is saved at that moment for that part. Drag a key sideways to change when it happens.</p>
+      <div class="row"><span class="lab">Part</span><select id="bone" aria-label="Part"></select></div>
+      <div id="rot" class="row"><span class="lab">Turn it (degrees)</span>
+        <div class="sl"><label for="rx">Nod down</label><input type="range" id="rx" min="-120" max="120" step="1"><input type="number" id="rxn" step="1" aria-label="Nod down degrees"></div>
+        <div class="sl"><label for="ry">Turn left</label><input type="range" id="ry" min="-120" max="120" step="1"><input type="number" id="ryn" step="1" aria-label="Turn left degrees"></div>
+        <div class="sl"><label for="rz">Roll right</label><input type="range" id="rz" min="-120" max="120" step="1"><input type="number" id="rzn" step="1" aria-label="Roll right degrees"></div>
+      </div>
+      <div id="pos" class="row"><span class="lab" id="posLab">Move it (millimeters)</span>
+        <div class="sl"><label for="px">Left</label><input type="range" id="px" step="1"><input type="number" id="pxn" step="1" aria-label="Left millimeters"></div>
+        <div class="sl"><label for="py">Up</label><input type="range" id="py" step="1"><input type="number" id="pyn" step="1" aria-label="Up millimeters"></div>
+        <div class="sl"><label for="pz">Forward</label><input type="range" id="pz" step="1"><input type="number" id="pzn" step="1" aria-label="Forward millimeters"></div>
+      </div>
+      <div class="row"><span class="lab">This key</span>
+        <select id="ease" aria-label="How it arrives"><option value="">Arrives smoothly</option><option value="lin">Arrives at a steady rate</option><option value="in">Arrives fast (snaps in)</option><option value="out">Arrives slowing down</option></select>
+        <button class="b warn" id="delKey">Delete key</button>
+      </div>
+      <div class="row"><span class="lab">The whole pose at this moment</span>
+        <button class="b" id="kCopy">Copy the pose</button><button class="b" id="kPaste">Paste it here</button><button class="b" id="kPasteM">Paste it mirrored</button><button class="b" id="kLoop">Make the end match the start</button>
+        <button class="b" id="undo">Undo</button>
+      </div>
+      <div class="row"><span class="lab">This action</span>
+        <label style="font-size:13px">Length (s) <input type="number" id="dur" min="0.1" max="20" step="0.05"></label>
+        <button class="b" id="newClip">New action</button>
+        <button class="b warn" id="resetClip">Put this action back as it was</button>
+      </div>
+    </div>
+    <div id="pBone">
+      <p class="help" id="boneHelp"></p>
+      <div class="row"><span class="lab">Bone</span><select id="bone2" aria-label="Bone"></select>
+        <button class="b" id="jreset">Put it back</button><button class="b warn" id="jresetAll">Put all back</button><button class="b" id="undo2">Undo</button></div>
+      <div class="row"><span class="lab">What moving does</span><div class="seg" id="how">
+        <button class="b" data-h="joint" aria-pressed="true">Move the joint only (skin stays)</button><button class="b" data-h="pose" aria-pressed="false">Pose the part (skin comes with it)</button></div></div>
+      <div class="row" id="poseRot" hidden><span class="lab">Turn the part (degrees). This becomes how it stands in every step.</span>
+        <div class="sl"><label for="tx">Nod down</label><input type="range" id="tx" min="-180" max="180" step="1"><input type="number" id="txn" step="1" aria-label="Nod down degrees"></div>
+        <div class="sl"><label for="ty">Turn left</label><input type="range" id="ty" min="-180" max="180" step="1"><input type="number" id="tyn" step="1" aria-label="Turn left degrees"></div>
+        <div class="sl"><label for="tz">Roll right</label><input type="range" id="tz" min="-180" max="180" step="1"><input type="number" id="tzn" step="1" aria-label="Roll right degrees"></div>
+      </div>
+      <div class="row"><span class="lab">While dragging</span>
+        <button class="b" id="mirror" aria-pressed="true">Mirror left and right</button>
+        <button class="b" id="limb" aria-pressed="false">Bring the joints below it too</button></div>
+      <div class="row"><span class="lab">Look</span>
+        <button class="b" id="ghost" aria-pressed="true">See-through</button>
+        <button class="b" id="vFront">Front</button><button class="b" id="vSide">Side</button><button class="b" id="vTop">Top</button></div>
+      <div class="row"><span class="lab" id="jLab"></span>
+        <div class="sl"><label for="jx">Left</label><input type="range" id="jx" step="0.5"><input type="number" id="jxn" step="0.5" aria-label="Joint left millimeters"></div>
+        <div class="sl"><label for="jy">Up</label><input type="range" id="jy" step="0.5"><input type="number" id="jyn" step="0.5" aria-label="Joint up millimeters"></div>
+        <div class="sl"><label for="jz">Forward</label><input type="range" id="jz" step="0.5"><input type="number" id="jzn" step="0.5" aria-label="Joint forward millimeters"></div>
+      </div>
+      <div class="row" id="autoRow" hidden><span class="lab">No skeleton yet</span>
+        <select id="rigType" aria-label="What kind of body it is"><option value="auto">What it is: work it out from the shape</option><option value="legs">It walks on legs (any number)</option><option value="upright">It stands upright, with arms</option><option value="wings">It flies (wings)</option><option value="float">It floats in the air</option><option value="wheels">It rolls (wheels or a ball)</option><option value="long">It has no limbs (snake, worm, fish, stalk)</option></select>
+        <select id="rigLegs" aria-label="How many legs it walks on"><option value="0">Legs: count them for me</option><option value="1">1 leg</option><option value="2">2 legs</option><option value="3">3 legs</option><option value="4">4 legs</option><option value="5">5 legs</option><option value="6">6 legs</option><option value="7">7 legs</option><option value="8">8 legs</option><option value="10">10 legs</option><option value="12">12 legs</option></select>
+        <select id="rigSkin" aria-label="How its skin follows the bones"><option value="auto">Skin: decide from the mesh</option><option value="soft">Skin: soft, it bends (flesh)</option><option value="stiff">Skin: stiff parts (a robot, a machine)</option></select>
+        <button class="b" id="autoRig">Rig it for me</button>
+        <span class="note">Reads the shape (legs in any number, wheels, wings, arms, body, head, tail), places the bones and gives them skin. It is a first try: drag any joint that sits wrong, then press "Work the skin out again for these joints" in step 2. Undo takes it all back.</span></div>
+      <div class="row"><span class="lab">Change the skeleton (the walk and the actions keep using the bones they name)</span>
+        <input type="text" id="newName" placeholder="name, for example jaw" aria-label="Name for a new bone" style="width:170px"><button class="b" id="addBone">Add a bone under the picked one</button>
+        <select id="newRole" aria-label="What the bone does without keys"><option value="auto">Its job: decide from where it hangs</option><option value="foot">Its job: a foot (stays flat on the ground)</option><option value="chain">Its job: one more link (tail, neck, spine)</option><option value="dangle">Its job: it dangles and wobbles</option><option value="wheel">Its job: a wheel (rolls as it moves)</option><option value="wing">Its job: a wing (beats)</option><option value="hover">Its job: the body floats (rises and sinks)</option><option value="slither">Its job: a link of a body that waves (snake, fish)</option><option value="leg">Its job: the top of a walking leg in the middle</option><option value="none">Its job: none, I will key it</option></select><button class="b" id="setRole">Give the picked bone this job</button>
+        <span class="note" id="roleNow"></span>
+        <button class="b warn" id="delBone">Remove the picked bone</button>
+        <select id="newPar" aria-label="Bone to hang the picked bone on"></select><button class="b" id="setPar">Hang the picked bone on it</button>
+        <span id="rigMsg" role="status" aria-live="polite" style="flex:0 0 100%;font-size:12px;color:var(--warn)"></span></div>
+      <div class="row"><button class="b" id="toSkin">Joints are right: go to the skin</button></div>
+    </div>
+    <div id="pSkin" hidden>
+      <p class="help">Step 2. Red skin moves fully with the picked bone, gray does not move with it at all. If you moved joints, work the skin out again first. Then fix what still looks wrong: mark the bad spot and pick what is wrong with it, or paint by hand.</p>
+      <div class="row"><span class="lab">Show the skin as</span><div class="seg" id="looks">
+        <button class="b" data-l="heat" aria-pressed="true">Bone colors</button><button class="b" data-l="tri" aria-pressed="false">Triangles</button><button class="b" data-l="plain" aria-pressed="false">Normal model</button></div></div>
+      <div class="row"><span class="lab">Bone</span><select id="bone3" aria-label="Bone"></select>
+        <button class="b" id="bend" aria-pressed="false">Watch it bend</button><button class="b" id="undo3">Undo</button></div>
+      <div class="row"><span class="lab">Hold the body in (you can paint while it is posed or moving)</span>
+        <select id="sclip" aria-label="Hold the body in"></select><button class="b" id="splay">Play</button>
+        <div class="sl"><label for="stime">Moment</label><input type="range" id="stime" min="0" max="1" step="0.005" value="0"><span id="stimeN" style="font-size:12px;color:var(--dim)"></span></div></div>
+      <div class="row"><span class="lab">Whole model</span>
+        <button class="b" id="reskin">Work the skin out again for these joints</button>
+        <button class="b warn" id="skinBack">Put the skin back as it came</button></div>
+      <div class="row"><span class="lab">Dragging on the model does this</span><div class="seg" id="tools">
+        <button class="b" data-t="view" aria-pressed="true">Turn the view</button><button class="b" data-t="pick" aria-pressed="false">Pick the bone under it</button>
+        <button class="b" data-t="mark" aria-pressed="false">Mark a bad spot</button><button class="b" data-t="piece" aria-pressed="false">Mark a whole piece</button>
+        <button class="b" data-t="add" aria-pressed="false">Paint: more</button><button class="b" data-t="sub" aria-pressed="false">Paint: less</button><button class="b" data-t="smooth" aria-pressed="false">Paint: smooth</button></div>
+        <div class="sl"><label for="bsize">Brush size</label><input type="range" id="bsize" min="1" max="30" step="0.5" value="7"><span id="bsizeN" style="font-size:12px;color:var(--dim)"></span></div>
+        <div class="sl"><label for="bstr">Strength</label><input type="range" id="bstr" min="5" max="100" step="5" value="50"><span id="bstrN" style="font-size:12px;color:var(--dim)"></span></div>
+        <button class="b" id="pmirror" aria-pressed="false">Mirror left and right</button>
+      </div>
+      <div class="row" id="spot"><span class="lab" id="spotLab">The marked spot (take in a little of the good skin around it)</span>
+        <button class="b" id="sMove">It moves with the wrong part: move it with the picked bone</button>
+        <button class="b" id="sSmooth">It is pinched or creased: smooth it</button>
+        <select id="sLevel" aria-label="How much smoothing"><option value="2">Light</option><option value="5" selected>Medium</option><option value="10">Strong</option></select>
+        <button class="b" id="sRedo">It tears or sticks to another part: redo the skin here</button>
+        <button class="b" id="sPiece">It is solid but bends: keep it in one piece</button>
+        <button class="b" id="sClear">Clear the mark</button>
+      </div>
+      <div class="row"><button class="b" id="toAnim">Skin is right: go to the actions</button></div>
+    </div>
+    <div class="row"><span class="lab">Anything Claude should know or fix on this model</span><textarea id="note" placeholder="Example: it needs a jaw bone; the tail should have one more joint"></textarea></div>
+    <div class="row"><span class="lab">The model as a file</span><button class="b" id="saveGlb" title="Builds the model as one GLB file with the new joints, skin and bones, and every action as an animation. Saving again replaces the file saved before.">Save as a GLB file, with the actions</button><button class="b" id="copy">Copy all edits as text</button><button class="b warn" id="removeModel" hidden>Remove this model</button>
+      <span class="note" id="fileNote"></span><span class="note" id="outNote" role="status" aria-live="polite"></span><span id="saved" role="status" aria-live="polite"></span></div>
+  </div>
+</div>
+<script id="data" type="application/json">{"creatures":[]}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+/*PROC*/
+const $ = (s) => document.querySelector(s), clone = (x) => JSON.parse(JSON.stringify(x));
+const DATA = JSON.parse($('#data').textContent), P = makeProc(THREE), ORIG = clone(DATA);
+const SPECIAL = { $ik: 'Feet let go', $gait: 'Walking off', $fire: 'Fire', $glow: 'Light', $spin: 'Wheel spin', '$root|pos': 'Whole model move', '$root|rot': 'Whole model turn' };
+const renderer = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x24292c); scene.fog = new THREE.Fog(0x24292c, 14, 40);
+const cam = new THREE.PerspectiveCamera(35, 1, 0.01, 200);
+const ctl = new OrbitControls(cam, renderer.domElement); ctl.enableDamping = true; ctl.maxPolarAngle = Math.PI * 0.495;
+const hemi = new THREE.HemisphereLight(0xdfe6ea, 0x3a3430, 1.5), key = new THREE.DirectionalLight(0xfff2e0, 2.3), rim = new THREE.DirectionalLight(0xc8d8ff, 0.7);
+key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.01; rim.position.set(-4, 3, -3);
+scene.add(hemi, key, key.target, rim);
+function floorTex(cell) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#3a4044'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#42494e'; g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.repeat.set(60 / (cell * 2), 60 / (cell * 2)); return t;
+}
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+// bone dots drawn over the model
+const dotGeo = new THREE.BufferGeometry(), dots = new THREE.Points(dotGeo, new THREE.PointsMaterial({ vertexColors: true, size: innerWidth < 700 ? 7 : 10, sizeAttenuation: false, depthTest: false, transparent: true }));
+const pickGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3)), pickDot = new THREE.Points(pickGeo, new THREE.PointsMaterial({ color: 0xffc24a, size: innerWidth < 700 ? 12 : 17, sizeAttenuation: false, depthTest: false, transparent: true }));
+dots.renderOrder = 10; pickDot.renderOrder = 11; dots.frustumCulled = pickDot.frustumCulled = false; scene.add(dots, pickDot);
+
+const loader = new GLTFLoader();
+async function fetchModel(file) {
+  const r = await fetch('m/' + file + '.json'); if (!r.ok) throw new Error('file ' + r.status);
+  const j = await r.json(); const uri = j.buffers[0].uri; delete j.buffers[0].uri;
+  const bin = Uint8Array.from(atob(uri.slice(uri.indexOf(',') + 1)), (c) => c.charCodeAt(0));
+  const js = new TextEncoder().encode(JSON.stringify(j)), jp = (4 - js.length % 4) % 4, bp = (4 - bin.length % 4) % 4, total = 28 + js.length + jp + bin.length + bp;
+  const out = new Uint8Array(total), dv = new DataView(out.buffer);
+  dv.setUint32(0, 0x46546C67, true); dv.setUint32(4, 2, true); dv.setUint32(8, total, true); dv.setUint32(12, js.length + jp, true); dv.setUint32(16, 0x4E4F534A, true);
+  out.set(js, 20); out.fill(0x20, 20 + js.length, 20 + js.length + jp); const o = 20 + js.length + jp;
+  dv.setUint32(o, bin.length + bp, true); dv.setUint32(o + 4, 0x004E4942, true); out.set(bin, o + 8);
+  return out.buffer;
+}
+
+// ---- where things are kept: Claude's storage when the page runs there, this browser otherwise ----
+// The few storage calls the editor makes, on IndexedDB, so the page works by itself too.
+function localDb() {
+  const open = new Promise((res, rej) => { const r = indexedDB.open('bone-editor', 1); r.onupgradeneeded = () => { r.result.createObjectStore('docs'); r.result.createObjectStore('files'); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  open.catch(() => {});
+  const tx = (store, mode, fn) => open.then((d) => new Promise((res, rej) => { const t = d.transaction(store, mode), q = fn(t.objectStore(store)); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error || new Error('storage')); }));
+  return { local: true,
+    collection: (name) => ({
+      doc: (id) => ({ set: (val) => tx('docs', 'readwrite', (s) => s.put(val, name + '/' + id)), delete: () => tx('docs', 'readwrite', (s) => s.delete(name + '/' + id)) }),
+      onSnapshot: (cb, err) => { open.then((d) => { const out = [], t = d.transaction('docs'), rq = t.objectStore('docs').openCursor(IDBKeyRange.bound(name + '/', name + '/\uffff')); rq.onsuccess = () => { const c = rq.result; if (c) { const val = c.value; out.push({ id: String(c.key).slice(name.length + 1), data: () => val }); c.continue(); } }; t.oncomplete = () => cb({ docs: out }); t.onerror = t.onabort = () => err && err(t.error); }).catch((e) => err && err(e)); return () => {}; } }),
+    files: { put: (id, buf) => tx('files', 'readwrite', (s) => s.put(buf, id)), get: (id) => tx('files', 'readonly', (s) => s.get(id)), del: (id) => tx('files', 'readwrite', (s) => s.delete(id)) } };
+}
+let assets = null, downloads = null, browser = null, inClaude = false;
+const BYTES = {}, PARSED = {}, EXPORTS = {};  // uploaded files by creature id; a file just read, parsed once; the last saved file of each
+const IMPORT_MAX = 300, MB = 1048576, KEEP_MAX = 23 * MB, OPEN_MAX = 256 * MB;
+const mb = (n) => (n >= MB ? (n / MB).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+const savedText = () => (inClaude ? 'Saved. Claude can read these edits.' : db ? 'Saved in this browser.' : 'Not saved: this browser will not keep data for this page. Use "Copy all edits as text".');
+
+// ---- state ----
+let cur = -1, C = null, helper = null, mode = 'bone', clipName = '', part = '$body', tNow = 0, playing = false, gap = 0, manual = false, walkV = 0, tool = 'view', how = 'joint', look = 'heat', lookSel = 'heat', sHold = '', sT = 0, sPlay = false, frameNo = 0, bendT = 0, stroke = null, hoverEv = null;
+const cache = {}, EDIT = {}, SKINDOC = {};  // EDIT[id] = { dirty: {clip: true}, bones: {name: [x, y, z] meters}, note }
+const undo = [];
+let origOn = false;
+const D = () => DATA.creatures[cur], ed = () => { const e = EDIT[D().id] || (EDIT[D().id] = { dirty: {}, bones: {}, pose: {}, rig: [], note: '' }); e.pose = e.pose || {}; e.rig = e.rig || []; return e; };
+const KK = () => cache[D().id];
+function dropHelper() { if (!helper) return; scene.remove(helper); helper.geometry.dispose(); helper.material.dispose(); helper = null; }
+const clip = () => (cur >= 0 ? D().clips[clipName] : undefined);
+const bname = (b) => (b.userData && b.userData.name) || b.name;
+const boneNames = () => Object.keys(C.bones).filter((n) => C.bones[n].isBone && !C.bones[n].userData.retired);
+const label = (n) => (n === '$body' ? 'Whole body' : n);
+const trackKey = (pt, kind) => (pt === '$body' ? '$body|' + kind : kind === 'pos' ? pt + '|pos' : pt);
+const pressed = (id) => $(id).getAttribute('aria-pressed') === 'true';
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+
+// bones added, removed or hung elsewhere, done on the fresh model before anything else looks at it
+function applyRig(root, ops) {
+  const find = (n) => { let hit = null; root.traverse((o) => { if (o.isBone && bname(o) === n) hit = o; }); return hit; };
+  for (const op of ops || []) { root.updateMatrixWorld(true);
+    if (op.op === 'add') { const par = find(op.parent); if (!par || find(op.name)) continue; const b = new THREE.Bone(); b.name = op.name; b.userData.name = op.name; b.userData.added = true; par.add(b); b.position.copy(par.worldToLocal(new THREE.Vector3().fromArray(op.at))); b.quaternion.copy(par.getWorldQuaternion(new THREE.Quaternion()).invert()); b.updateWorldMatrix(false, true);
+      // in each skin its parent is in, it is bound where it stands now (a skin shared by several parts is done once)
+      const done = new Set(); root.traverse((o) => { if (!o.isSkinnedMesh || done.has(o.skeleton)) return; const sk = o.skeleton, pi = sk.bones.indexOf(par); if (pi < 0) return; done.add(sk); sk.bones.push(b); sk.boneInverses.push(b.matrixWorld.clone().invert().multiply(par.matrixWorld).multiply(sk.boneInverses[pi])); sk.init(); if (sk.boneTexture) { sk.boneTexture.dispose(); sk.boneTexture = null; } }); }
+    else if (op.op === 'remove') { const b = find(op.name); if (!b || !b.parent.isBone) continue; b.userData.retired = true; for (const ch of b.children.filter((c) => c.isBone)) b.parent.attach(ch); }
+    else if (op.op === 'parent') { const b = find(op.name), to = find(op.to); if (!b || !to) continue; let x = to, bad = false; while (x) { if (x === b) bad = true; x = x.parent; } if (!bad) to.attach(b); } }
+  root.updateMatrixWorld(true);
+}
+async function pick(i, keep) {
+  if (origOn && C) showOrig(false);
+  cur = i; const d = DATA.creatures[i]; $('#app').classList.remove('empty'); noteOut('');
+  [...$('#tabs').children].forEach((t, k) => t.setAttribute('aria-selected', k === i));
+  $('#status').textContent = 'Loading ' + d.name + '…';
+  if (C) { scene.remove(C.ent); dropHelper(); } C = null;
+  try {
+    if (!cache[d.id]) {
+      const src = await getBytes(d), g = PARSED[d.id] || (await parseGlb(src, d.uploaded)); delete PARSED[d.id];
+      if (d.uploaded && !d.ready) setupUpload(d, g);
+      if (d.uploaded && !d.asset && assets && !d.keepTried && BYTES[d.id]) keepFile(d); // a file kept only in this browser so far
+      g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      g.scene.updateMatrixWorld(true); applyRig(g.scene, (EDIT[d.id] || {}).rig);
+      const base = { bones: new Map(), skins: [] };
+      g.scene.traverse((o) => { if (o.isBone) base.bones.set(o, { p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone(), w: o.matrixWorld.clone() });
+        if (o.isSkinnedMesh) base.skins.push({ o, inv: o.skeleton.boneInverses.map((m) => m.clone()), mat: o.material, si0: o.geometry.attributes.skinIndex.array.slice(), sw0: o.geometry.attributes.skinWeight.array.slice(), col0: o.geometry.attributes.color || null }); });
+      const K = { id: d.id, model: g.scene, base, rest: new Map(), skin: null, mir: {}, packed: {}, src, assoc: g.parser.associations, nodeOf: g.nodeOf };
+      await loadSkin(K); K.cr = new P.Creature(g.scene, d.uploaded ? Object.assign({}, d, { legs: [], ends: {} }) : d); cache[d.id] = K; // an added file's legs are found again below: the old ones may name bones that are gone
+    }
+  } catch (e) { $('#status').textContent = 'Could not load ' + d.name + ': ' + why(e) + '.'; $('#app').classList.add('empty'); if (d.uploaded) $('#removeModel').hidden = false; return; }
+  if (cur !== i) return;
+  applyJoints(); // builds C with any saved joint moves
+  const Dm = d.cam[0], H = d.cam[1], O = d.org || [0, 0, 0]; if (!keep) { cam.position.set(O[0] + Dm * 0.75, O[1] + H, O[2] + Dm * 0.85); ctl.target.set(O[0], O[1] + H * 0.3, O[2]); } ctl.minDistance = Dm * 0.2; ctl.maxDistance = Dm * 6; cam.near = Dm * 0.01; cam.far = Math.max(120, Dm * 40); cam.updateProjectionMatrix();
+  scene.fog.near = Math.max(14, Dm * 5); scene.fog.far = Math.max(40, Dm * 14);
+  const s = Dm * 1.3; Object.assign(key.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: Math.min(0.1, Dm * 0.02), far: s * 8 }); key.shadow.camera.updateProjectionMatrix();
+  const fs = Math.max(1, Dm / 4); floor.scale.setScalar(fs); floor.position.set(O[0], O[1], O[2]); if (floor.material.map) floor.material.map.dispose();
+  floor.material.map = floorTex(d.uploaded ? Dm / 8 / fs : Dm > 2 ? 0.5 : 0.05); floor.material.needsUpdate = true;
+  const names = Object.keys(d.clips); clipName = names.includes(clipName) ? clipName : names[0]; part = '$body'; tNow = 0; playing = false; if (!keep) undo.length = 0; sHold = ''; sT = 0; sPlay = false;
+  fillSelects(); $('#status').textContent = ''; setMode(mode);
+}
+// put the bones where the saved joint moves say, without moving the skin. light: keep the running creature (used while
+// dragging); the runtime is rebuilt on the new joints when the Animate step opens.
+function applyJoints(light) {
+  const d = D(), K = cache[d.id], moves = origOn ? {} : ed().bones;
+  if (C && !light) scene.remove(C.ent);
+  K.model.removeFromParent(); K.model.position.copy(K.cr.modelRest.p); K.model.quaternion.copy(K.cr.modelRest.q);
+  for (const [b, r] of K.base.bones) { b.position.copy(r.p); b.quaternion.copy(r.q); b.scale.copy(r.s); }
+  K.model.updateMatrixWorld(true);
+  const order = []; K.model.traverse((o) => { if (o.isBone) order.push(o); });
+  for (const b of order) {
+    const mv = moves[bname(b)]; if (!mv || !(mv[0] || mv[1] || mv[2])) continue;
+    const kids = b.children.filter((c) => c.isBone).map((c) => [c, c.getWorldPosition(new THREE.Vector3())]);
+    const w = b.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(mv[0], mv[1], mv[2]));
+    b.position.copy(b.parent.worldToLocal(w)); b.updateWorldMatrix(false, true);
+    for (const [c, cw] of kids) { c.position.copy(b.worldToLocal(cw)); c.updateWorldMatrix(false, true); }
+  }
+  K.model.updateMatrixWorld(true);
+  // the skin must not move: new inverse = (new bone)^-1 * (old bone) * (old inverse)
+  for (const sk of K.base.skins) { sk.o.skeleton.bones.forEach((b, i) => { const r = K.base.bones.get(b); if (r) sk.o.skeleton.boneInverses[i].copy(b.matrixWorld).invert().multiply(r.w).multiply(sk.inv[i]); }); }
+  // then the parts are posed: the skin comes along, and this is how the body stands from here on
+  K.unQ = new Map(); for (const b of order) K.unQ.set(b, b.parent.getWorldQuaternion(new THREE.Quaternion())); const unM = new Map(); for (const b of order) unM.set(b, b.matrixWorld.clone());
+  const poses = origOn ? {} : ed().pose, pw = new THREE.Quaternion(), q1 = new THREE.Quaternion(), e1 = new THREE.Euler(), R = Math.PI / 180;
+  for (const b of order) { const ps = poses[bname(b)]; if (!ps) continue; b.parent.getWorldQuaternion(pw); const pwi = pw.clone().invert();
+    q1.setFromEuler(e1.set(ps.r[0] * R, ps.r[1] * R, ps.r[2] * R, 'YXZ')); b.quaternion.premultiply(pwi.clone().multiply(q1).multiply(pw)); b.position.add(new THREE.Vector3(ps.p[0], ps.p[1], ps.p[2]).applyQuaternion(pwi)); b.updateWorldMatrix(false, true); }
+  K.model.updateMatrixWorld(true); const sig = JSON.stringify(poses); if (K.poseSig !== sig) { K.poseSig = sig; K.skinStale = true; }
+  for (const [b] of K.base.bones) K.rest.set(b, { p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone() });
+  if (light && C) { C.ent.add(K.model); K.stale = true; return; }
+  // bones given a job join the creature's own movement; foot points hung on a posed bone go with it
+  const d2 = (K.cfg = cfgNow(K, d, order, unM));
+  K.cr = new P.Creature(K.model, d2); C = K.cr; K.stale = false; C.ent.position.set(0, 0, 0); scene.add(C.ent);
+  dropHelper(); helper = new THREE.SkeletonHelper(C.model); helper.material.depthTest = false; helper.material.transparent = true; helper.material.opacity = 0.55; scene.add(helper);
+  C.ent.updateMatrixWorld(true); const bx = new THREE.Box3().setFromObject(C.ent); C.size = bx.getSize(new THREE.Vector3()).length();
+  if (d.walkChanged) { d.walkChanged = false; walkUi(d); }
+  refreshLook();
+}
+// the Walk button and the "Walking" look come and go with the legs
+function walkUi(d) {
+  $('#walk').hidden = !d.speed; if (!d.speed) { $('#walk').setAttribute('aria-pressed', 'false'); }
+  const sc = $('#sclip'), has = [...sc.options].find((o) => o.value === '$walk');
+  if (d.speed && !has && sc.options.length) { const o = document.createElement('option'); o.value = '$walk'; o.textContent = 'Walking'; sc.insertBefore(o, sc.options[1] || null); }
+  else if (!d.speed && has) { if (sc.value === '$walk') sc.value = ''; has.remove(); }
+}
+function holdRest() { const K = KK(); C.ent.position.set(0, 0, 0); C.ent.rotation.set(0, 0, 0); K.model.position.copy(C.modelRest.p); K.model.quaternion.copy(C.modelRest.q); for (const [b, r] of K.rest) { b.position.copy(r.p); b.quaternion.copy(r.q); b.scale.copy(r.s); } }
+function fillSelects() {
+  const d = D(), names = boneNames();
+  $('#clip').innerHTML = ''; for (const k of Object.keys(d.clips)) { const o = document.createElement('option'); o.value = k; o.textContent = ((d.actions || []).find((a) => a[0] === k) || [0, k])[1] + (d.clips[k].ragdoll ? ' (goes limp)' : ''); $('#clip').appendChild(o); }
+  $('#sclip').innerHTML = ''; for (const [k, t] of [['', 'Standing still']].concat(d.speed ? [['$walk', 'Walking']] : [], Object.keys(d.clips).filter((k) => !d.clips[k].ragdoll).map((k) => [k, ((d.actions || []).find((a) => a[0] === k) || [0, k])[1]]))) { const o = document.createElement('option'); o.value = k; o.textContent = t; $('#sclip').appendChild(o); }
+  for (const id of ['#bone', '#bone2', '#bone3', '#newPar']) { const s = $(id); s.innerHTML = ''; for (const n of (id === '#bone' ? ['$body'] : []).concat(names)) { const o = document.createElement('option'); o.value = n; o.textContent = label(n); s.appendChild(o); } }
+  $('#walk').hidden = !d.speed; if (!d.speed) $('#walk').setAttribute('aria-pressed', 'false');
+  const mm = Math.max(10, Math.round(C.size * 250)); for (const a of 'xyz') { $('#p' + a).min = -mm; $('#p' + a).max = mm; const j = Math.max(5, Math.round(C.size * 120)); $('#j' + a).min = -j; $('#j' + a).max = j; }
+}
+
+// ---- your own GLB files ----
+const safeId = (s) => s.replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'model';
+function glbParts(buf) {
+  const dv = new DataView(buf); if (buf.byteLength < 20 || dv.getUint32(0, true) !== 0x46546C67) throw new Error('this is not a GLB file');
+  if (dv.getUint32(4, true) !== 2) throw new Error('this GLB is an old version 1 file; export it again as glTF 2');
+  const n = dv.getUint32(12, true); if (dv.getUint32(16, true) !== 0x4E4F534A || 20 + n > buf.byteLength) throw new Error('this GLB file is damaged');
+  const J = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, n))); let bin = new Uint8Array(0); const o = 20 + n;
+  if (o + 8 <= buf.byteLength && dv.getUint32(o + 4, true) === 0x004E4942) bin = new Uint8Array(buf, o + 8, Math.min(dv.getUint32(o, true), buf.byteLength - o - 8));
+  return { J, bin };
+}
+function glbJoin(J, bin) {
+  const js = new TextEncoder().encode(JSON.stringify(J)), jp = (4 - (js.length % 4)) % 4, bp = (4 - (bin.length % 4)) % 4, total = 12 + 8 + js.length + jp + (bin.length ? 8 + bin.length + bp : 0);
+  const out = new Uint8Array(total), dv = new DataView(out.buffer);
+  dv.setUint32(0, 0x46546C67, true); dv.setUint32(4, 2, true); dv.setUint32(8, total, true); dv.setUint32(12, js.length + jp, true); dv.setUint32(16, 0x4E4F534A, true);
+  out.set(js, 20); out.fill(0x20, 20 + js.length, 20 + js.length + jp); const o = 20 + js.length + jp;
+  if (bin.length) { dv.setUint32(o, bin.length + bp, true); dv.setUint32(o + 4, 0x004E4942, true); out.set(bin, o + 8); }
+  return out;
+}
+const why = (e) => { const m = String((e && e.message) || e || 'error'); return /draco/i.test(m) ? 'it is Draco-compressed, which the editor cannot open. Export it again without compression' : /meshopt/i.test(m) ? 'it is Meshopt-compressed, which the editor cannot open. Export it again without compression' : /ktx|basis/i.test(m) ? 'its textures are KTX2-compressed, which the editor cannot open. Export it again with PNG or JPEG textures' : m.slice(0, 160); };
+// every load of an uploaded model: bones get names the editor can use, and a model with no skeleton gets one bone to start from
+async function parseGlb(buf, prep) {
+  const g = await loader.parseAsync(buf.slice(0), ''), J = g.parser.json, m = (g.nodeOf = new Map()), seen = new Set();
+  const walk = async (i) => { if (seen.has(i) || !J.nodes || !J.nodes[i]) return; seen.add(i); m.set(await g.parser.getDependency('node', i), i); for (const c of J.nodes[i].children || []) await walk(c); };
+  const sc = (J.scenes || [])[J.scene || 0]; for (const i of (sc && sc.nodes) || []) await walk(i);
+  if (prep) prepModel(g); return g;
+}
+function prepModel(g) {
+  const root = g.scene, assoc = g.parser.associations, nodeOf = g.nodeOf; root.updateMatrixWorld(true);
+  const skinned = [], plain = []; root.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o); else if (o.isMesh && !o.isInstancedMesh && o.geometry && o.geometry.attributes.position) plain.push(o); });
+  if (!skinned.length && !plain.length) throw new Error('there is no model in this file');
+  if (!skinned.length) {
+    const box = new THREE.Box3(); for (const m of plain) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld)); }
+    const rb = new THREE.Bone(); rb.name = 'root'; rb.userData.name = 'root'; rb.userData.made = true; rb.position.set((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2); root.add(rb); rb.updateMatrixWorld(true);
+    for (const m of plain) {
+      const geo = m.geometry, n = geo.attributes.position.count, w = new Float32Array(n * 4); for (let i = 0; i < n; i++) w[i * 4] = 1;
+      geo.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(n * 4), 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
+      const sm = new THREE.SkinnedMesh(geo, m.material), par = m.parent; sm.name = m.name; sm.userData = m.userData; sm.userData.madeSkin = true; sm.position.copy(m.position); sm.quaternion.copy(m.quaternion); sm.scale.copy(m.scale); sm.castShadow = sm.receiveShadow = true;
+      while (m.children.length) sm.add(m.children[0]); const at = par.children.indexOf(m); par.remove(m); par.add(sm); par.children.splice(par.children.indexOf(sm), 1); par.children.splice(at, 0, sm); sm.updateMatrixWorld(true);
+      sm.bind(new THREE.Skeleton([rb], [rb.matrixWorld.clone().invert().multiply(sm.matrixWorld)]), new THREE.Matrix4());
+      if (assoc.has(m)) { assoc.set(sm, assoc.get(m)); assoc.delete(m); } if (nodeOf.has(m)) { nodeOf.set(sm, nodeOf.get(m)); nodeOf.delete(m); }
+    }
+  }
+  const seen = new Set(); root.traverse((o) => { if (!o.isBone) return; const n = String((o.userData && o.userData.name) || o.name || 'bone').replace(/[|"\\\u0000-\u001f]/g, '_').replace(/^\$+/, '').trim().slice(0, 48) || 'bone'; let k = n, i = 2; while (seen.has(k)) k = n + '_' + i++; seen.add(k); o.userData.name = k; });
+}
+// keys that change nothing between their neighbors are dropped, so an imported action is light enough to edit by hand
+function thin(keys, tol) {
+  if (keys.length < 3) return keys; const keep = new Uint8Array(keys.length); keep[0] = keep[keys.length - 1] = 1; const st = [[0, keys.length - 1]];
+  while (st.length) { const [a, b] = st.pop(); let worst = 0, at = -1; const ta = keys[a][0], span = keys[b][0] - ta || 1;
+    for (let i = a + 1; i < b; i++) { const u = (keys[i][0] - ta) / span; let e = 0; for (let k = 0; k < 3; k++) e = Math.max(e, Math.abs(keys[i][1][k] - (keys[a][1][k] + (keys[b][1][k] - keys[a][1][k]) * u))); if (e > worst) { worst = e; at = i; } }
+    if (worst > tol && at > 0) { keep[at] = 1; st.push([a, at], [at, b]); } }
+  return keys.filter((_, i) => keep[i]);
+}
+// an animation of the file as an action of the editor: each bone's turns in model axes, as the editor's own actions are
+function importClip(a, root, size) {
+  const tracks = {}, dur = Math.max(0.1, Math.round((a.duration || 0) * 1000) / 1000), n = Math.min(1800, Math.max(1, Math.ceil(dur * 30))); let left = 0;
+  const pw = new THREE.Quaternion(), q = new THREE.Quaternion(), Q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), R2D = 180 / Math.PI;
+  for (const tr of a.tracks) {
+    let pb; try { pb = THREE.PropertyBinding.parseTrackName(tr.name); } catch (err) { left++; continue; }
+    const node = THREE.PropertyBinding.findNode(root, pb.nodeName), prop = pb.propertyName;
+    if (!node || !node.isBone || (prop !== 'quaternion' && prop !== 'position') || !tr.times.length) { left++; continue; }
+    node.parent.getWorldQuaternion(pw); const pwi = pw.clone().invert(), rqi = node.quaternion.clone().invert(), rp = node.position.clone(), itp = tr.createInterpolant(), keys = []; let prev = null;
+    let ts = []; if (tr.times.length <= 2400 && tr.getInterpolation() === THREE.InterpolateLinear) { let last = 0; ts.push(0); for (const x of tr.times) { const t = Math.min(dur, Math.max(0, x)); if (t - last > 1e-4) { ts.push((last + t) / 2, t); last = t; } } if (dur - last > 1e-4) ts.push(dur); } else for (let i = 0; i <= n; i++) ts.push(Math.min(dur, (i / n) * dur));
+    const turnAt = (t) => { const val = itp.evaluate(Math.min(Math.max(t, tr.times[0]), tr.times[tr.times.length - 1])); q.set(val[0], val[1], val[2], val[3]).normalize(); return Q.copy(pw).multiply(q).multiply(rqi).multiply(pwi); };
+    // the same turn can be written two ways: keep to the one that carries on from the key before
+    const eulerAt = (t, from) => { e.setFromQuaternion(turnAt(t), 'YXZ'); let out = [e.x * R2D, e.y * R2D, e.z * R2D]; if (from) { const alt = [180 - out[0], out[1] + 180, out[2] + 180], near = (o) => { let d = 0; for (let k = 0; k < 3; k++) { o[k] -= Math.round((o[k] - from[k]) / 360) * 360; d += Math.abs(o[k] - from[k]); } return d; }; if (near(alt) < near(out)) out = alt; } return out; };
+    for (const t of ts) { let out;
+      if (prop === 'quaternion') prev = out = eulerAt(t, prev);
+      else { const val = itp.evaluate(Math.min(Math.max(t, tr.times[0]), tr.times[tr.times.length - 1])); p.set(val[0], val[1], val[2]).sub(rp).applyQuaternion(pw); out = [p.x, p.y, p.z]; }
+      keys.push([Math.round(t * 1000) / 1000, out, 'lin']); }
+    const tol = prop === 'quaternion' ? 0.12 : size * 1e-4, kept = thin(keys, tol), dp = prop === 'quaternion' ? 100 : 1e6;
+    if (prop === 'quaternion') { // between two keys the editor goes straight from one set of turns to the next: where that strays from the file, a key is added
+      const D2R = Math.PI / 180, Ql = new THREE.Quaternion(); let i = 0, guard = 0;
+      while (i < kept.length - 1 && guard++ < 6000) { const A = kept[i], B = kept[i + 1]; if (B[0] - A[0] < 0.008) { i++; continue; } const tm = Math.round(((A[0] + B[0]) / 2) * 1000) / 1000;
+        Ql.setFromEuler(e.set(((A[1][0] + B[1][0]) / 2) * D2R, ((A[1][1] + B[1][1]) / 2) * D2R, ((A[1][2] + B[1][2]) / 2) * D2R, 'YXZ')); if (turnAt(tm).angleTo(Ql) * R2D > 0.3) kept.splice(i + 1, 0, [tm, eulerAt(tm, A[1]), 'lin']); else i++; } }
+    if (kept.every((k) => Math.max(Math.abs(k[1][0]), Math.abs(k[1][1]), Math.abs(k[1][2])) < tol * 0.4)) continue;
+    for (const k of kept) k[1] = k[1].map((x) => Math.round(x * dp) / dp);
+    tracks[bname(node) + (prop === 'position' ? '|pos' : '')] = kept;
+  }
+  return { clip: { dur, raw: true, tracks }, left };
+}
+// the first time an uploaded model is opened in a visit: what the editor needs to know about it, worked out from the file
+function setupUpload(d, g) {
+  const root = g.scene, bones = []; root.traverse((o) => { if (o.isBone) bones.push(o); });
+  const count = (b) => 1 + b.children.reduce((s, c) => s + (c.isBone ? count(c) : 0), 0);
+  const tops = bones.filter((b) => !b.parent.isBone).sort((a, b) => count(b) - count(a)); d.body = bname(tops[0]);
+  root.traverse((o) => { if (o.isSkinnedMesh) { o.skeleton.update(); o.computeBoundingBox(); } });
+  const box = new THREE.Box3(); root.traverse((o) => { if (o.isSkinnedMesh && o.boundingBox) box.union(o.boundingBox.clone().applyMatrix4(o.matrixWorld)); });
+  if (box.isEmpty()) box.setFromObject(root); const sz = box.getSize(new THREE.Vector3()), diag = Math.max(sz.length(), 1e-6);
+  if (![box.min.x, box.min.y, box.min.z, diag].every(Number.isFinite)) throw new Error('the model has no size the editor can read');
+  d.cam = [diag * 1.8, diag * 0.72]; d.org = [(box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2]; d.speed = 0;
+  const O = ORIG.creatures[DATA.creatures.indexOf(d)], e = EDIT[d.id] || { dirty: {} }; d.left = 0; let i = 0;
+  for (const a of (g.animations || []).slice(0, IMPORT_MAX)) {
+    i++; const r = importClip(a, root, diag); d.left += r.left; if (!Object.keys(r.clip.tracks).length) continue;
+    let k = 'a' + i; O.clips[k] = r.clip; if (!e.dirty[k]) d.clips[k] = clone(r.clip);
+    const lab = String(a.name || 'Animation ' + i).slice(0, 60); if (!d.actions.some((x) => x[0] === k)) d.actions.push([k, lab]); O.actions.push([k, lab]);
+  }
+  if (!Object.keys(d.clips).length) d.clips.new1 = { dur: 1, tracks: {} };
+  for (const k of Object.keys(d.clips)) if (!d.actions.some((x) => x[0] === k)) d.actions.push([k, k === 'new1' ? 'New action 1' : k]);
+  d.over = Math.max(0, (g.animations || []).length - IMPORT_MAX); d.made = false; root.traverse((o) => { if (o.userData.madeSkin) d.made = true; });
+  d.ready = true;
+}
+// Claude's file store takes text and pictures but no .glb, so the model is kept inside a JSON file: {format, file, bytes, glb_base64}
+function wrapGlb(buf, file) { const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf); return new File(['{"format":"glb-in-json-1","file":' + JSON.stringify(String(file)) + ',"bytes":' + u8.length + ',"glb_base64":"', b64(u8), '"}'], String(file).replace(/\.glb$/i, '') + '.glb.json', { type: 'application/json' }); }
+async function unwrapGlb(resp) { const ct = resp.headers.get('content-type') || ''; if (!/json/.test(ct)) return resp.arrayBuffer(); const j = await resp.json(); if (!j || typeof j.glb_base64 !== 'string') throw new Error('its kept file is not a model'); return unb64(j.glb_base64).buffer; }
+// Claude's downloads take no .glb either, so there the file goes out inside a plain .zip (stored, not squeezed)
+let crcT = null;
+function crc32(u8) { if (!crcT) { crcT = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcT[n] = c >>> 0; } } let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = crcT[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function zipOne(name, u8) {
+  const nm = new TextEncoder().encode(name), crc = crc32(u8), n = u8.length, L = new DataView(new ArrayBuffer(30)), Cd = new DataView(new ArrayBuffer(46)), E = new DataView(new ArrayBuffer(22));
+  L.setUint32(0, 0x04034b50, true); L.setUint16(4, 20, true); L.setUint16(6, 0x0800, true); L.setUint16(8, 0, true); L.setUint16(10, 0, true); L.setUint16(12, 0x21, true); L.setUint32(14, crc, true); L.setUint32(18, n, true); L.setUint32(22, n, true); L.setUint16(26, nm.length, true);
+  Cd.setUint32(0, 0x02014b50, true); Cd.setUint16(4, 20, true); Cd.setUint16(6, 20, true); Cd.setUint16(8, 0x0800, true); Cd.setUint16(14, 0x21, true); Cd.setUint32(16, crc, true); Cd.setUint32(20, n, true); Cd.setUint32(24, n, true); Cd.setUint16(28, nm.length, true); Cd.setUint32(42, 0, true);
+  E.setUint32(0, 0x06054b50, true); E.setUint16(8, 1, true); E.setUint16(10, 1, true); E.setUint32(12, 46 + nm.length, true); E.setUint32(16, 30 + nm.length + n, true);
+  return new Blob([L, nm, u8, Cd, nm, E], { type: 'application/zip' });
+}
+function addTab(d) { const i = DATA.creatures.indexOf(d), t = document.createElement('button'); t.className = 'tab'; t.setAttribute('role', 'tab'); t.textContent = d.name; t.title = d.uploaded ? d.file : d.name; t.onclick = () => { if (!busy) pick(DATA.creatures.indexOf(d)); }; $('#tabs').appendChild(t); return i; }
+const okId = (x) => (typeof x === 'string' && /^[A-Za-z0-9_-]{1,120}$/.test(x) ? x : '');
+function newEntry(r) { const d = { id: r.id, name: String(r.name || 'Model').slice(0, 40), uploaded: true, file: String(r.file || 'model.glb').slice(0, 80), size: +r.size || 0, asset: okId(r.asset), where: ['asset', 'browser'].includes(r.where) ? r.where : '', clips: {}, actions: [], speed: 0, cam: [1, 0.4], org: [0, 0, 0] }; DATA.creatures.push(d); ORIG.creatures.push({ id: d.id, clips: {}, actions: [] }); addTab(d); return d; }
+let busy = false;
+function lock(on, text) { busy = on; $('#panel').inert = on || origOn; $('#time').inert = on; $('#panel').style.opacity = on || origOn ? 0.45 : ''; if (text !== undefined) $('#status').textContent = text; }
+async function addGlb(file) {
+  if (busy || !file) return false; const fname = String(file.name || 'model.glb');
+  if (!/\.glb$/i.test(fname)) { $('#status').textContent = 'Only .glb files can be added. A .gltf with separate files will not work: export it as one .glb file.'; return false; }
+  if (file.size > OPEN_MAX) { $('#status').textContent = fname + ' is ' + mb(file.size) + '. The editor opens files up to ' + mb(OPEN_MAX) + '.'; return false; }
+  lock(true, 'Reading ' + fname + '…'); let d = null;
+  try {
+    const buf = await file.arrayBuffer(); glbParts(buf); const g = await parseGlb(buf, true);
+    let id = 'U-' + safeId(fname) + '-' + Math.random().toString(36).slice(2, 6); while (DATA.creatures.some((c) => c.id === id)) id += 'x';
+    d = newEntry({ id, name: safeId(fname).replace(/-/g, ' '), file: fname.slice(0, 80), size: buf.byteLength }); d.keepTried = true; BYTES[id] = buf; PARSED[id] = g;
+  } catch (e) { lock(false, 'Could not open ' + fname + ': ' + why(e) + '.'); return false; }
+  lock(false); await pick(DATA.creatures.indexOf(d)); if (!cache[d.id]) { dropEntry(d); return false; }
+  keepFile(d, file); return true;
+}
+// the file itself is kept where Claude can read it; if that cannot be, in this browser
+async function keepFile(d, file) {
+  const buf = BYTES[d.id]; let note = ''; d.keepTried = true;
+  if (assets && buf.byteLength <= KEEP_MAX) { try { noteOut('Keeping ' + d.file + ' where Claude can read it…'); const r = await assets.upload(wrapGlb(buf, d.file)); d.asset = r.id; d.where = 'asset'; } catch (e) { note = (e && e.message) || 'the upload failed'; } }
+  else if (inClaude) note = assets ? 'it is over ' + mb(KEEP_MAX) : 'this view may not add files';
+  if (!d.asset && browser) { try { await browser.files.put(d.id, buf); d.where = 'browser'; } catch (e) { d.where = ''; } }
+  if (!DATA.creatures.includes(d)) { if (d.asset && assets) assets.delete(d.asset).catch(() => {}); return; }
+  d.keepNote = note; if (db) { try { await db.collection('models').doc(d.id).set({ id: d.id, name: d.name, file: d.file, size: d.size, asset: d.asset, where: d.where, at: Date.now() }); } catch (e) { d.where = d.asset ? d.where : ''; } }
+  if (D() === d) drawAll();
+}
+async function getBytes(d) {
+  if (!d.uploaded) return fetchModel(d.id); if (BYTES[d.id]) return BYTES[d.id]; let buf = null;
+  if (d.asset) { const r = await fetch('/_blob/' + d.asset); if (!r.ok) throw new Error('its file could not be fetched (' + r.status + ')'); buf = await unwrapGlb(r); }
+  else if (browser) buf = await browser.files.get(d.id).catch(() => null);
+  if (!buf) throw new Error('its file is not in this browser. It was added on another device and was too big to keep with the page: add it again here');
+  return (BYTES[d.id] = buf);
+}
+function disposeK(K) {
+  if (!K) return; const mats = new Set(), geos = new Set(), skels = new Set(), own = (m) => { for (const x of [].concat(m || [])) if (x && x !== wMat && x !== wFlat && x !== markMat && x !== wireMat) mats.add(x); };
+  for (const sk of K.base.skins) { own(sk.mat); own(sk.ghost); for (const o of [sk.o, sk.markMesh, sk.wire]) if (o) { geos.add(o.geometry); if (o.skeleton) skels.add(o.skeleton); } }
+  K.model.traverse((o) => { if (o.geometry) { geos.add(o.geometry); own(o.material); } });
+  if (K.skin) for (const M of K.skin) if (M.proxy) { geos.add(M.proxy.geometry); M.proxy.material.dispose(); }
+  for (const m of mats) { for (const v of Object.values(m)) if (v && v.isTexture) { v.dispose(); const im = v.source && v.source.data; if (im && typeof im.close === 'function') { try { im.close(); } catch (e) {} } } m.dispose(); }
+  for (const g of geos) g.dispose(); for (const sk of skels) sk.dispose(); K.model.removeFromParent();
+}
+function dropEntry(d) { const i = DATA.creatures.indexOf(d); if (i < 0) return; DATA.creatures.splice(i, 1); ORIG.creatures.splice(i, 1); $('#tabs').children[i].remove(); delete BYTES[d.id]; delete PARSED[d.id]; disposeK(cache[d.id]); delete cache[d.id]; delete EDIT[d.id]; if (cur === i) cur = -1; else if (cur > i) cur--; }
+async function removeModel() {
+  const d = D(); if (!d || !d.uploaded || busy) return; lock(true, 'Removing ' + d.name + '…'); clearTimeout(saveT); clearTimeout(skinT); saveT = skinT = null;
+  const skinIds = Object.keys(SKINDOC[d.id] || {}).map((k) => { const [mi, c] = k.split('_'); return d.id + '_m' + mi + '_' + c; }), ex = EXPORTS[d.id];
+  try { if (db) { await db.collection('models').doc(d.id).delete(); await db.collection('edits').doc(d.id).delete(); for (const s of skinIds) await db.collection('skin').doc(s).delete(); if (ex) await db.collection('exports').doc(d.id).delete(); }
+    if (assets) for (const a of [d.asset, ex && ex.asset]) if (a) await assets.delete(a).catch(() => {});
+    if (browser) await browser.files.del(d.id).catch(() => {}); } catch (e) {}
+  if (C) { scene.remove(C.ent); dropHelper(); C = null; } delete SKINDOC[d.id]; delete EXPORTS[d.id]; dropEntry(d); undo.length = 0; lock(false, '');
+  if (DATA.creatures.length) await pick(0); else showEmpty();
+}
+function showEmpty() { cur = -1; C = null; $('#app').classList.add('empty'); $('#status').textContent = 'Add a GLB file to start: press "Add your GLB" or drop the file here.'; $('#sel').textContent = ''; }
+const noteOut = (t) => { $('#outNote').textContent = t || ''; };
+// ---- the model as a file again: the same GLB with the new joints, skin and bones, and every action as an animation ----
+// how the creature is set up to move right now: its config, plus the bones that were given a job, with foot points
+// carried along by posed bones
+// Walking legs found by themselves on a skeleton that came without a setup: every chain of bones that ends near the
+// floor, away from the middle line, is a leg. Front to back, left and right step in turn.
+function autoWalk(d, order) {
+  const live = order.filter((b) => !b.userData.retired), kids = (b) => b.children.filter((c) => c.isBone && !c.userData.retired), wp = new Map();
+  for (const b of live) wp.set(b, b.getWorldPosition(new THREE.Vector3()));
+  if (live.length < 3) return null; const jobs = origOn ? new Map() : roleOps();
+  const size = d.cam[0] / 1.8, floor = d.org[1], chains = [];
+  for (const leaf of live) {
+    if (kids(leaf).length) continue; const ch = [leaf]; let b = leaf.parent;
+    while (b && b.isBone && !b.userData.retired && kids(b).length === 1) { ch.unshift(b); b = b.parent; }
+    if (!b || !b.isBone || ch.length < 2) continue;
+    if (ch.length === 2) { // thigh and shin with no joint at the foot: the foot is a point on the floor under the shin's far end
+      const t = wp.get(ch[0]), k = wp.get(ch[1]), h = k.y - floor, hip = t.y - floor;
+      const mid = wp.get(b).x; if (h < size * 0.01 || h > hip * 0.8 || hip < size * 0.04 || Math.abs(k.x - mid) < size * 0.012) continue;
+      const len = t.distanceTo(k) + h; if (len < size * 0.03) continue;
+      chains.push({ up: ch[0], lo: ch[1], end: [k.x, floor + size * 0.002, k.z], x: k.x - mid, z: k.z, len, root: b }); continue;
+    }
+    // the lowest joint of the chain is where it meets the floor; what comes after it is foot and toes
+    let low = 0; for (let i = 1; i < ch.length; i++) if (wp.get(ch[i]).y < wp.get(ch[low]).y - size * 0.004) low = i;
+    const top = wp.get(ch[0]), hipH = top.y - floor;
+    if (wp.get(ch[low]).y - floor > Math.max(size * 0.09, hipH * 0.3) || hipH < size * 0.04 || low < 2) continue;
+    // the two longest runs of the chain above the floor are thigh and shin: short stubs at the top are left out
+    let a = 0; const seg = (i) => wp.get(ch[i]).distanceTo(wp.get(ch[i + 1]));
+    while (low - a > 2 && seg(a) < 0.35 * seg(a + 1)) a++;
+    let foot = a + 2; if (low > foot && wp.get(ch[foot]).y - floor > hipH * 0.45) { a = low - 2; foot = low; }
+    const len = seg(a) + wp.get(ch[a + 1]).distanceTo(wp.get(ch[foot])), fp = wp.get(ch[foot]), mid = wp.get(b).x;
+    const central = Math.abs(fp.x - mid) < size * 0.012; if (len < size * 0.03 || (central && !ch.some((x) => jobs.get(bname(x)) === 'leg'))) continue;
+    chains.push({ up: ch[a], lo: ch[a + 1], foot: ch[foot], x: central ? 0 : fp.x - mid, z: fp.z, len, root: b });
+  }
+  if (chains.length < 2) return null;
+  const L = chains.filter((c) => c.x > 0).sort((p, q) => q.z - p.z), R = chains.filter((c) => c.x <= 0).sort((p, q) => q.z - p.z);
+  if (!(L.length && R.length) && !chains.some((c) => c.x === 0)) return null;
+  const legs = [], ends = {}, put = (c, i, right) => legs.push({ name: (right ? 'right' : 'left') + (i + 1), up: bname(c.up), lo: bname(c.lo), foot: c.end ? (ends[bname(c.lo) + '$end'] = { on: bname(c.lo), at: c.end }, bname(c.lo) + '$end') : bname(c.foot), phase: ((i % 2) * 0.5 + (right ? 0.5 : 0)) % 1 });
+  L.forEach((c, i) => put(c, i, false)); R.forEach((c, i) => put(c, i, true));
+  const len = chains.reduce((t, c) => t + c.len, 0) / chains.length, stride = len * 0.42;
+  // the body bone is the one all the legs hang from
+  const up = (b) => { const o = []; for (let x = b; x && x.isBone; x = x.parent) o.push(x); return o; };
+  let common = up(chains[0].root); for (const c of chains) { const u = new Set(up(c.root)); common = common.filter((x) => u.has(x)); }
+  return { legs, ends, body: common.length ? bname(common[0]) : d.body, speed: +(stride * 2.1).toFixed(4), turnRate: 2.5, accel: 3,
+    gait: { stride, swing: 0.42, lift: len * 0.09, drop: -len * 0.03, dropGoing: true, bob: len * 0.012, beats: legs.length > 2 ? 2 : 2, minDur: 0.12, maxDur: 0.45, settleDur: 0.18, tol: len * 0.08, autoHome: true, hipFollow: 1, stretch: 1.0 } };
+}
+function cfgNow(K, d, order, unM) {
+  const byN = {}; for (const b of order) byN[bname(b)] = b;
+  const had = !!d.speed, size = d.cam[0] / 1.8, wx = (n) => byN[n].getWorldPosition(new THREE.Vector3());
+  if (d.uploaded) { // an added file has no setup of its own: its walking legs are found again whenever its skeleton changes
+    const w = autoWalk(d, order); for (const k of ['legs', 'ends', 'gait', 'turnRate', 'accel']) delete d[k]; d.speed = 0; if (d.body0 === undefined) d.body0 = d.body; d.body = d.body0;
+    if (w) Object.assign(d, w);
+  }
+  let d2 = P.extendCfg(d, origOn ? [] : ed().rig, (n) => { const b = byN[n]; return b && !b.userData.retired && b.parent && b.parent.isBone ? bname(b.parent) : null; }, (n) => (byN[n] && wx(n).x < d.org[0] ? -1 : 1));
+  if (d2 !== d) { // sizes the jobs need: a wheel's radius is its height off the floor, a floating body rises and sinks a little
+    if (d2.wheels) d2.wheels = d2.wheels.map((w) => (w.radius ? w : Object.assign({}, w, { radius: Math.max(size * 0.01, byN[w.bone] ? wx(w.bone).y - d.org[1] : size * 0.1) })));
+    if (d2.hover && !d2.hover.amp) d2.hover = Object.assign({}, d2.hover, { amp: size * 0.018 });
+    // it has no legs to step with, but it rolls, flies, floats or swims: it can still be moved about
+    if (d.uploaded && !d.speed && ((d2.wheels || []).length || (d2.waves || []).length || d2.hover || (d2.spine || []).some((x) => x.wave))) { d.speed = +(size * 0.45).toFixed(4); d2 = Object.assign({}, d2, { speed: d.speed, turnRate: 2, accel: 3 }); }
+  }
+  if (d.uploaded && had !== !!d.speed) d.walkChanged = true;
+  const poses = origOn ? {} : ed().pose;
+  if (!d.uploaded && d2.ends && Object.keys(poses).length) { const ends = {}; for (const [n, e] of Object.entries(d2.ends)) { const b = byN[e.on]; ends[n] = b ? { on: e.on, at: new THREE.Vector3().fromArray(e.at).applyMatrix4(unM.get(b).clone().invert()).applyMatrix4(b.matrixWorld).toArray() } : e; } d2 = Object.assign({}, d2, { ends }); }
+  return d2;
+}
+// every action played through once and written down 30 times a second, bone by bone
+function bakeClips(K, d) {
+  const cfg = Object.assign({}, K.cfg, { spine: (K.cfg.spine || []).map((s) => Object.assign({}, s, { idle: 0, idleX: 0 })) });
+  const bones = [...K.base.bones.keys()].filter((b) => !b.userData.retired), tops = K.model.children.filter((o) => (K.nodeOf.has(o) || o.isBone) && !o.userData.retired);
+  const DT = 1 / 30, out = [], mD = new THREE.Matrix4(), mR = new THREE.Matrix4(), m1 = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  const fresh = () => { holdRest(); const c = new P.Creature(K.model, cfg); c.ent.updateMatrixWorld(true); return c; };
+  const all = [...new Set([...bones, ...tops])];
+  const grab = (c, F) => { // the whole model's own move and turn (falling over, a lunge) goes onto the top parts
+    mD.compose(c.model.position, c.model.quaternion, one).multiply(mR.compose(c.modelRest.p, c.modelRest.q, one).invert());
+    const fr = new Float32Array(all.length * 10); const moved = !c.model.position.equals(c.modelRest.p) || !c.model.quaternion.equals(c.modelRest.q);
+    all.forEach((o, i) => { if (moved && tops.includes(o)) { m1.compose(o.position, o.quaternion, o.scale).premultiply(mD).decompose(p, q, s); } else { p.copy(o.position); q.copy(o.quaternion); s.copy(o.scale); } fr.set([p.x, p.y, p.z, q.x, q.y, q.z, q.w, s.x, s.y, s.z], i * 10); }); F.push(fr); };
+  const pack = (key, name, times, F, still) => {
+    const n = F.length, ch = [];
+    all.forEach((o, i) => {
+      const r0 = K.rest.get(o) || { p: o.position, q: o.quaternion, s: o.scale }, T = new Float32Array(n * 3), R = new Float32Array(n * 4), Sc = new Float32Array(n * 3); let dT = 0, dR = 0, dS = 0;
+      for (let f = 0; f < n; f++) { const a = F[f], b = i * 10; T.set(a.subarray(b, b + 3), f * 3); Sc.set(a.subarray(b + 7, b + 10), f * 3);
+        let x = a[b + 3], y = a[b + 4], z = a[b + 5], w = a[b + 6]; const l = Math.hypot(x, y, z, w) || 1; x /= l; y /= l; z /= l; w /= l;
+        if (f && R[f * 4 - 4] * x + R[f * 4 - 3] * y + R[f * 4 - 2] * z + R[f * 4 - 1] * w < 0) { x = -x; y = -y; z = -z; w = -w; } R.set([x, y, z, w], f * 4);
+        dT = Math.max(dT, Math.abs(a[b] - r0.p.x), Math.abs(a[b + 1] - r0.p.y), Math.abs(a[b + 2] - r0.p.z)); dR = Math.max(dR, 1 - Math.abs(x * r0.q.x + y * r0.q.y + z * r0.q.z + w * r0.q.w) / (r0.q.length() || 1)); dS = Math.max(dS, Math.abs(a[b + 7] - r0.s.x), Math.abs(a[b + 8] - r0.s.y), Math.abs(a[b + 9] - r0.s.z)); }
+      const lean = (vals, w, tol, path) => { // keep a frame only where going straight between its neighbors would be off
+        const keep = new Uint8Array(n); keep[0] = keep[n - 1] = 1; const stack = [[0, n - 1]];
+        while (stack.length) { const [a, b] = stack.pop(); if (b - a < 2) continue; let worst = 0, at = -1; const ta = times[a], span = times[b] - ta || 1;
+          for (let f = a + 1; f < b; f++) { const u = (times[f] - ta) / span; let e = 0; for (let k = 0; k < w; k++) e = Math.max(e, Math.abs(vals[f * w + k] - (vals[a * w + k] + (vals[b * w + k] - vals[a * w + k]) * u))); if (e > worst) { worst = e; at = f; } }
+          if (worst > tol) { keep[at] = 1; stack.push([a, at], [at, b]); } }
+        const idx = []; for (let f = 0; f < n; f++) if (keep[f]) idx.push(f); const out = new Float32Array(idx.length * w); idx.forEach((f, j) => { for (let k = 0; k < w; k++) out[j * w + k] = vals[f * w + k]; });
+        ch.push({ node: o, path, vals: out, times: Float32Array.from(idx.map((f) => times[f])), tk: idx.length === n ? 'all' : idx.join() }); };
+      if (dR > 1e-8) lean(R, 4, 2e-4, 'rotation'); if (dT > C.size * 1e-6) lean(T, 3, C.size * 1e-5, 'translation'); if (dS > 1e-5) lean(Sc, 3, 1e-4, 'scale');
+    });
+    if (!ch.length && still && n > 1 && bones.length) { const o = bones.find((b) => bname(b) === d.body) || bones[0], q0 = (K.rest.get(o) || o).q || o.quaternion; ch.push({ node: o, path: 'rotation', vals: Float32Array.from([q0.x, q0.y, q0.z, q0.w, q0.x, q0.y, q0.z, q0.w]), times: Float32Array.from([times[0], times[n - 1]]), tk: 'still' }); } // an action that holds the body still is still an action
+    if (n > 1) out.push({ key, name, times: Float32Array.from(times), ch });
+  };
+  const used = new Set(), title = (k) => { let t = String(((d.actions || []).find((a) => a[0] === k) || [0, k])[1] || k), u = t, i = 2; while (used.has(u)) u = t + ' ' + i++; used.add(u); return u; };
+  for (const [k, c] of Object.entries(d.clips)) {
+    const cr = fresh(), F = [], times = [];
+    if (c.ragdoll) { if (!cr.play(k)) continue; const n = Math.ceil(Math.min(c.dur || 3, 6) * 30); for (let i = 0; i <= n; i++) { if (i) cr.update(DT); grab(cr, F); times.push(i * DT); } }
+    else { const n = Math.max(1, Math.ceil(c.dur * 30 - 1e-6)); for (let i = 0; i <= n; i++) { const t = Math.min(i * DT, c.dur); cr.rag = null; cr.clip = c; cr.clipName = k; cr.clipHold = !!c.hold; cr.clipDone = false; cr.hold = null; cr.clipT = Math.min(t, c.dur - 0.002) - DT; cr.update(DT); grab(cr, F); times.push(t); } }
+    pack(k, title(k), times, F, c.ragdoll || Object.keys(c.tracks).length > 0);
+  }
+  const legs = (cfg.legs || []).length, wheels = (cfg.wheels || []).length + (cfg.waves || []).length + (cfg.hover ? 1 : 0) + (cfg.spine || []).filter((x) => x.wave).length;
+  if ((legs || wheels) && d.speed > 0) { // the walk, on the spot: one full stride that ends as it began
+    const cr = fresh(), F = [], times = [], sp = d.speed * 0.8, go = (dt) => { cr.ent.position.z += sp * dt; cr.update(dt); };
+    for (let i = 0; i < 150; i++) go(1 / 60);
+    const T = legs ? ((cfg.gait && cfg.gait.stride) || 0.2) / sp : 2, n = Math.max(8, Math.min(240, Math.round(T * 30))), dt = Math.min(0.05, T / n);
+    for (let i = 0; i < n; i++) { go(dt); grab(cr, F); times.push(i * dt); } if (legs) { F.push(F[0]); times.push(n * dt); }
+    pack('$walk', title('Walk (on the spot)'), times, F);
+  }
+  return out;
+}
+const NC = { SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 };
+// what the file no longer uses (the animations and skin numbers that were replaced) is taken out, so saving does not grow the file each time
+function slim(J, bin) {
+  if ((J.extensionsUsed || []).some((x) => !/^(KHR_materials_|KHR_texture_transform$|KHR_lights_punctual$|KHR_mesh_quantization$|EXT_texture_webp$|KHR_xmp)/.test(x)) || (J.buffers || []).length !== 1) return bin; // a part of the format the editor does not know may point at the data in its own way
+  const usedA = new Set(), add = (i) => { if (Number.isInteger(i)) usedA.add(i); };
+  for (const m of J.meshes || []) for (const pr of m.primitives || []) { Object.values(pr.attributes || {}).forEach(add); add(pr.indices); for (const t of pr.targets || []) Object.values(t).forEach(add); }
+  for (const sk of J.skins || []) add(sk.inverseBindMatrices); for (const a of J.animations || []) for (const sm of a.samplers || []) { add(sm.input); add(sm.output); }
+  const aMap = new Map(); J.accessors = (J.accessors || []).filter((a, i) => usedA.has(i) && (aMap.set(i, aMap.size), true)); const A = (i) => aMap.get(i);
+  for (const m of J.meshes || []) for (const pr of m.primitives || []) { for (const k in pr.attributes || {}) pr.attributes[k] = A(pr.attributes[k]); if (pr.indices !== undefined) pr.indices = A(pr.indices); for (const t of pr.targets || []) for (const k in t) t[k] = A(t[k]); }
+  for (const sk of J.skins || []) if (sk.inverseBindMatrices !== undefined) sk.inverseBindMatrices = A(sk.inverseBindMatrices); for (const a of J.animations || []) for (const sm of a.samplers || []) { sm.input = A(sm.input); sm.output = A(sm.output); }
+  const usedV = new Set(), addV = (i) => { if (Number.isInteger(i)) usedV.add(i); };
+  for (const a of J.accessors) { addV(a.bufferView); if (a.sparse) { addV(a.sparse.indices && a.sparse.indices.bufferView); addV(a.sparse.values && a.sparse.values.bufferView); } } for (const im of J.images || []) addV(im.bufferView);
+  const vMap = new Map(), views = (J.bufferViews || []).filter((v, i) => usedV.has(i) && (vMap.set(i, vMap.size), true)), V = (i) => vMap.get(i);
+  for (const a of J.accessors) { if (a.bufferView !== undefined) a.bufferView = V(a.bufferView); if (a.sparse) { a.sparse.indices.bufferView = V(a.sparse.indices.bufferView); a.sparse.values.bufferView = V(a.sparse.values.bufferView); } } for (const im of J.images || []) if (im.bufferView !== undefined) im.bufferView = V(im.bufferView);
+  let off = 0; const at = []; for (const v of views) { off = (off + 3) & ~3; at.push(off); off += v.byteLength; } const nb = new Uint8Array((off + 3) & ~3);
+  views.forEach((v, i) => { nb.set(bin.subarray(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength), at[i]); v.byteOffset = at[i]; }); J.bufferViews = views; J.buffers[0].byteLength = nb.length; return nb;
+}
+function buildGlb() {
+  const d = D(), K = KK(); if (!K.src) throw new Error('the file this model came from is not loaded'); if (K.stale) applyJoints();
+  let clips; try { clips = bakeClips(K, d); } finally { applyJoints(); } // baking plays the model on stand-in runners: the shown one is put back
+  holdRest(); K.model.updateMatrixWorld(true);
+  const { J, bin } = glbParts(K.src.slice(0)); J.nodes = J.nodes || []; J.accessors = J.accessors || []; J.bufferViews = J.bufferViews || []; J.buffers = J.buffers && J.buffers.length ? J.buffers : [{ byteLength: 0 }];
+  if (J.buffers[0].uri) throw new Error('this file keeps its data outside the GLB, which cannot be saved here');
+  const pad4 = (n) => (n + 3) & ~3, extra = []; let off = pad4(bin.length);
+  const addAcc = (arr, type, comp, minmax, vert) => { const u8 = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength), bv = J.bufferViews.push({ buffer: 0, byteOffset: off, byteLength: u8.length }) - 1; extra.push([off, u8]); off = pad4(off + u8.length);
+    if (vert) J.bufferViews[bv].target = 34962; const a = { bufferView: bv, componentType: comp, count: arr.length / NC[type], type }; if (minmax) { let lo = Infinity, hi = -Infinity; for (const x of arr) { if (x < lo) lo = x; if (x > hi) hi = x; } a.min = [lo]; a.max = [hi]; } return J.accessors.push(a) - 1; };
+  // which node of the file each part is; new bones become new nodes
+  const idx = new Map(); K.model.traverse((o) => { const i = K.nodeOf.get(o); if (i !== undefined && J.nodes[i]) idx.set(o, i); });
+  const bones = [...K.base.bones.keys()].filter((b) => !b.userData.retired);
+  for (const b of bones) if (!idx.has(b)) idx.set(b, J.nodes.push({ name: bname(b) }) - 1);
+  for (const b of bones) { const def = J.nodes[idx.get(b)], r = K.rest.get(b); delete def.matrix; def.translation = r.p.toArray(); def.rotation = r.q.toArray(); def.scale = r.s.toArray(); }
+  // who hangs on whom
+  const live = (o) => idx.has(o) && !o.userData.retired;
+  K.model.traverse((o) => { if (!live(o)) return; const def = J.nodes[idx.get(o)], kids = o.children.filter(live).map((c) => idx.get(c)), old = def.children || []; if (kids.length === old.length && kids.every((k) => old.includes(k))) return; if (kids.length) def.children = kids; else delete def.children; });
+  for (const b of bones) if (b.userData.retired !== true && b.parent === K.model) { J.scenes = J.scenes && J.scenes.length ? J.scenes : [{ nodes: [] }]; const sc = J.scenes[J.scene || 0]; sc.nodes = sc.nodes || []; if (!sc.nodes.includes(idx.get(b))) sc.nodes.push(idx.get(b)); }
+  // skins: the joints in use, where each was bound, and every point's bones and shares
+  const skinDone = new Set(), geoDone = new Map();
+  for (const sk of K.base.skins) {
+    const o = sk.o, all = o.skeleton.bones; let holder = o; while (holder && !idx.has(holder)) holder = holder.parent; if (!holder) throw new Error('a skinned part of the model is not in the file');
+    const ndef = J.nodes[idx.get(holder)], keep = []; const remap = new Int32Array(all.length).fill(-1); all.forEach((b, i) => { if (!b.userData.retired && idx.has(b)) { remap[i] = keep.length; keep.push(i); } });
+    all.forEach((b, i) => { let x = b; while (remap[i] < 0 && x && x.isBone) { const j = all.indexOf(x); if (j >= 0 && remap[j] >= 0) remap[i] = remap[j]; x = x.parent; } if (remap[i] < 0) remap[i] = 0; });
+    if (ndef.skin === undefined) { J.skins = J.skins || []; ndef.skin = J.skins.push({}) - 1; }
+    if (!skinDone.has(ndef.skin)) { skinDone.add(ndef.skin); const ibm = new Float32Array(keep.length * 16); keep.forEach((bi, j) => ibm.set(o.skeleton.boneInverses[bi].elements, j * 16)); const sd = J.skins[ndef.skin]; sd.joints = keep.map((bi) => idx.get(all[bi])); sd.inverseBindMatrices = addAcc(ibm, 'MAT4', 5126); delete sd.skeleton; }
+    const a = K.assoc.get(o), prim = a && J.meshes && J.meshes[a.meshes] && J.meshes[a.meshes].primitives[a.primitives || 0]; if (!prim) throw new Error('a skinned part of the model is not in the file');
+    const si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight, n = si.count; if (J.accessors[prim.attributes.POSITION].count !== n) throw new Error('the model was changed while loading, so its skin cannot be written back');
+    if (geoDone.has(prim)) continue; geoDone.set(prim, 1); // a part used twice is written once
+    const jo = new Uint16Array(n * 4), we = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) { let sum = 0; for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k), b = si.getComponent(i, k); if (w > 0 && b < all.length) { jo[i * 4 + k] = remap[b]; we[i * 4 + k] = w; sum += w; } } if (sum > 0) for (let k = 0; k < 4; k++) we[i * 4 + k] /= sum; else we[i * 4] = 1;
+      for (let k = 1; k < 4; k++) for (let m = 0; m < k; m++) if (we[i * 4 + k] > 0 && jo[i * 4 + k] === jo[i * 4 + m] && we[i * 4 + m] > 0) { we[i * 4 + m] += we[i * 4 + k]; we[i * 4 + k] = 0; jo[i * 4 + k] = 0; } }
+    for (const key of Object.keys(prim.attributes)) if (/^(JOINTS|WEIGHTS)_[1-9]/.test(key)) delete prim.attributes[key];
+    prim.attributes.JOINTS_0 = addAcc(jo, 'VEC4', 5123, false, true); prim.attributes.WEIGHTS_0 = addAcc(we, 'VEC4', 5126, false, true);
+  }
+  // actions
+  const boneAt = new Map(), madeAt = new Set(); for (const [b] of K.base.bones) if (idx.has(b)) boneAt.set(idx.get(b), b); for (const sk of K.base.skins) if (sk.o.userData.madeSkin) { let h = sk.o; while (h && !idx.has(h)) h = h.parent; if (h) madeAt.add(idx.get(h)); }
+  const old = J.animations || [], O = ORIG.creatures[cur].clips, carry = (i, whole) => { // size changes, shape keys and parts that are not bones; whole: an animation the editor never took in
+    const a = old[i], k = 'a' + (i + 1); if (!a || !a.channels || (O[k] && d.clips[k] && d.clips[k].dur !== O[k].dur)) return null; const samplers = [], channels = [];
+    for (const ch of a.channels) { const t = ch.target || {}, b = boneAt.get(t.node), sm = a.samplers && a.samplers[ch.sampler]; if (!sm || t.node === undefined || !J.nodes[t.node]) continue; if (b ? b.userData.retired || (!whole && (t.path === 'rotation' || t.path === 'translation')) : t.path !== 'weights' && madeAt.has(t.node)) continue; samplers.push(sm); channels.push({ sampler: samplers.length - 1, target: ch.target }); }
+    return channels.length ? { samplers, channels } : null; };
+  const anims = clips.map((cl) => { const tins = new Map(), tin = (ch) => { if (!tins.has(ch.tk)) tins.set(ch.tk, addAcc(ch.times, 'SCALAR', 5126, true)); return tins.get(ch.tk); }, samplers = [], channels = []; for (const ch of cl.ch) { if (!idx.has(ch.node)) continue; samplers.push({ input: tin(ch), output: addAcc(ch.vals, ch.path === 'rotation' ? 'VEC4' : 'VEC3', 5126), interpolation: 'LINEAR' }); channels.push({ sampler: samplers.length - 1, target: { node: idx.get(ch.node), path: ch.path } }); }
+    const m = d.uploaded && /^a(\d+)$/.exec(cl.key), c = m ? carry(+m[1] - 1) : null; if (c) { old[+m[1] - 1] = null; for (const ch of c.channels) { samplers.push(c.samplers[ch.sampler]); channels.push({ sampler: samplers.length - 1, target: ch.target }); } }
+    return { name: cl.name, samplers, channels }; }).filter((a) => a.channels.length);
+  if (d.uploaded) old.forEach((a, i) => { if (!a || d.clips['a' + (i + 1)]) return; const c = carry(i, i >= IMPORT_MAX); if (c) anims.push({ name: a.name || 'Animation ' + (i + 1), samplers: c.samplers, channels: c.channels }); });
+  if (anims.length) J.animations = anims; else delete J.animations;
+  const nb = new Uint8Array(off); nb.set(bin, 0); for (const [o, u8] of extra) nb.set(u8, o); J.buffers[0].byteLength = off;
+  return { bytes: glbJoin(J, slim(J, nb)), actions: anims.length, bones: bones.length };
+}
+async function saveGlb() {
+  if (busy || origOn || !C) return null; const d = D(), m = mode; lock(true, 'Building the file…'); await new Promise((r) => setTimeout(r, 30)); let res = null, msg = '';
+  try {
+    await storeSkin(KK()); res = buildGlb(); const name = (d.uploaded ? d.file : d.id + '.glb').replace(/\.glb$/i, '') + '-edited.glb'; res.name = name;
+    const blob = new Blob([res.bytes], { type: 'model/gltf-binary' }); let got = false, dl = '';
+    if (downloads) {
+      // inside Claude a .glb cannot be downloaded: it goes out in a .zip
+      const zn = name.replace(/\.glb$/i, '') + '.zip';
+      try { await downloads.save({ filename: zn, data: zipOne(name, res.bytes) }); got = true; dl = 'Saved as ' + zn + ' (Claude does not let a page download a .glb): ' + name + ' is inside it. '; }
+      catch (e) { const c = e && e.code; dl = c === 'declined' ? 'You said no to the download. ' : c === 'host_unavailable' ? 'This app cannot save files: open the page in a browser or on a computer. ' : 'The download did not start (' + ((e && e.message) || c || 'no reason given') + '). '; }
+    } else { try { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); dl = 'If no download started, the browser blocked it. '; } catch (e) { dl = 'The download did not start. '; } }
+    msg = name + ' built: ' + mb(res.bytes.length) + ', ' + res.bones + ' bones, ' + res.actions + (res.actions === 1 ? ' action' : ' actions') + '. ' + dl;
+    if (assets && res.bytes.length <= KEEP_MAX) { try { const r = await assets.upload(wrapGlb(res.bytes, name)), old = EXPORTS[d.id]; EXPORTS[d.id] = { id: d.id, asset: r.id, file: name, size: res.bytes.length, actions: res.actions, at: Date.now() }; if (db) await db.collection('exports').doc(d.id).set(EXPORTS[d.id]); if (old && old.asset && old.asset !== r.id) assets.delete(old.asset).catch(() => {}); msg += 'Claude can read this file (it replaces the one saved before).'; } catch (e) { msg += 'Claude cannot read it: ' + ((e && e.message) || 'the upload failed') + '.'; } }
+    else if (inClaude) msg += 'Claude cannot read it: ' + (assets ? 'it is over ' + mb(KEEP_MAX) : 'this view may not add files') + '.';
+  } catch (e) { msg = 'Could not build the file: ' + ((e && e.message) || 'error') + '.'; res = null; }
+  applyJoints(); lock(false, ''); setMode(m); noteOut(msg); return res;
+}
+// ---- what a bone does without keys ----
+const ROLE = { foot: 'a foot', chain: 'one more link of the chain', dangle: 'something that dangles', wheel: 'a wheel', wing: 'a wing', hover: 'a body that floats', slither: 'a link of a body that waves', leg: 'the top of a walking leg', none: 'nothing by itself' };
+function jobOf(n) {
+  const c = C.cfg, L = (c.legs || []).find((l) => [l.up, l.lo, l.foot].includes(n));
+  if (L) return L.foot === n ? 'It is the foot of a walking leg: it stays flat on the ground and rolls with each step.' : 'It is part of a walking leg: it follows its planted foot.';
+  if ((c.level || []).some((s) => s.bone === n)) return 'It is kept flat while the limb it hangs on swings.';
+  const f = (c.follow || []).find((s) => s.bone === n), sp = (c.spine || []).some((s) => s.bone === n);
+  if (f) return 'It repeats the keys of ' + f.of + ' a moment later' + (sp ? ', and bends with the turn and the stride.' : '.');
+  if (sp) return 'It bends with the turn and the stride.';
+  if ((c.springs || []).some((s) => s.bone === n)) return 'It wobbles by itself when the body moves.';
+  if ((c.waves || []).some((s) => s.bone === n)) return 'It beats by itself, like a wing.';
+  if (c.hover && c.hover.bone === n) return 'It floats: it rises and sinks slowly.';
+  if ((c.wheels || []).some((w) => w.bone === n || w.caster === n) || (c.pistons || []).some((p) => p.bone === n)) return 'It is driven by the walk.';
+  if (c.body === n) return 'It carries the whole body.';
+  return 'It moves only when you key it.';
+}
+const roleOps = () => { const m = new Map(); for (const op of ed().rig) { if ((op.op === 'add' || op.op === 'role') && op.role) m.set(op.name, op.role); else if (op.op === 'remove') m.delete(op.name); } return m; };
+// what a new bone under this one most likely is
+function autoRole(par) {
+  const c = C.cfg, b = C.bones[par];
+  if ((c.legs || []).some((l) => l.lo === par && c.ends && c.ends[l.foot] && c.ends[l.foot].on === par)) return 'foot';
+  if ((c.springs || []).some((s) => s.bone === par)) return 'dangle';
+  if (((c.spine || []).some((s) => s.bone === par) || (c.follow || []).some((s) => s.bone === par)) && !b.children.some((ch) => ch.isBone && !ch.userData.retired) && /\d$/.test(par)) return 'chain';
+  return 'none';
+}
+// where a new bone starts: an ankle sits most of the way down the shin, a link carries on from the bone before it
+function newBoneAt(par, role) {
+  const K = KK(), b = C.bones[par], c = C.cfg, w = new THREE.Vector3().setFromMatrixPosition(K.base.bones.get(b).w), L = (c.legs || []).find((l) => l.lo === par && D().ends && D().ends[l.foot]);
+  if (role === 'foot' && L) return w.lerp(new THREE.Vector3().fromArray(D().ends[L.foot].at), 0.72);
+  const pr = b.parent && K.base.bones.get(b.parent); if (pr) { const dir = w.clone().sub(new THREE.Vector3().setFromMatrixPosition(pr.w)); if (dir.length() > C.size * 1e-4) return w.add(dir.multiplyScalar(0.7)); }
+  w.z += C.size * 0.04; return w;
+}
+
+// ---- keys ----
+const eps = () => Math.max(0.015, clip().dur * 0.012);
+const findKey = (tr, t) => (tr ? tr.findIndex((k) => Math.abs(k[0] - t) < eps()) : -1);
+const valAt = (tk, t) => { const tr = clip().tracks[tk]; return tr && tr.length ? P.sample(tr, t).slice() : [0, 0, 0]; };
+let gesture = false;
+function pushUndo(u) { undo.push(u); if (undo.length > 60) undo.shift(); let n = 0; for (let i = undo.length - 1; i >= 0; i--) if (undo[i].skin && ++n > 12) { undo.splice(i, 1); } }
+function snap() { if (!gesture) { pushUndo({ id: D().id, s: JSON.stringify({ clips: D().clips, actions: D().actions, bones: ed().bones, pose: ed().pose, rig: ed().rig }) }); gesture = true; } }
+function snapSkin() { if (!gesture) { ensureSkin(); pushUndo({ id: D().id, skin: KK().skin.map((M) => ({ wi: M.wi.slice(), ww: M.ww.slice() })) }); gesture = true; } }
+function endGesture() { gesture = false; }
+function doUndo() {
+  if (origOn) return; const e = undo.pop(); if (!e) return; if (e.id !== D().id) return;
+  if (e.skin) { ensureSkin().forEach((M, i) => { M.wi.set(e.skin[i].wi); M.ww.set(e.skin[i].ww); flush(M); M.dirty = true; }); recolor(); saveSkin(); drawAll(); return; }
+  const u = JSON.parse(e.s);
+  D().clips = u.clips; D().actions = u.actions; const jm = JSON.stringify([ed().bones, ed().pose]) !== JSON.stringify([u.bones, u.pose || {}]); ed().bones = u.bones; ed().pose = u.pose || {}; for (const k in u.clips) ed().dirty[k] = true;
+  if (!D().clips[clipName]) clipName = Object.keys(D().clips)[0];
+  if (JSON.stringify(ed().rig) !== JSON.stringify(u.rig || [])) { ed().rig = u.rig || []; rebuild().then(() => save()); return; }
+  if (jm) { applyJoints(mode !== 'anim'); refreshLook(); } fillSelects(); drawAll(); save();
+}
+function setVal(kind, axis, v) {
+  const c = clip(); if (!c || c.ragdoll) return; snap();
+  const tk = trackKey(part, kind), fresh = !c.tracks[tk] || !c.tracks[tk].length, tr = c.tracks[tk] || (c.tracks[tk] = []);
+  const t = Math.round(tNow * 1000) / 1000; let i = findKey(tr, t);
+  if (i < 0) { const cur = fresh ? [0, 0, 0] : P.sample(tr, t).slice(); tr.push([t, cur]); if (fresh && !c.hold && !c.loop) { if (t > eps()) tr.push([0, [0, 0, 0]]); if (t < c.dur - eps()) tr.push([c.dur, [0, 0, 0]]); } tr.sort((a, b) => a[0] - b[0]); i = findKey(tr, t); }
+  tr[i][1] = tr[i][1].slice(); tr[i][1][axis] = v; ed().dirty[clipName] = true; drawTimeline(); drawSel(); save();
+}
+function delKey() {
+  const c = clip(); if (!c) return; let did = false;
+  for (const kind of ['rot', 'pos']) { const tk = trackKey(part, kind), tr = c.tracks[tk], i = findKey(tr, tNow); if (i >= 0) { if (!did) { endGesture(); snap(); } tr.splice(i, 1); if (!tr.length) delete c.tracks[tk]; did = true; } }
+  if (did) { endGesture(); ed().dirty[clipName] = true; drawAll(); save(); }
+}
+
+let poseClip = null;
+const editable = (tk) => tk[0] !== '$' || tk.startsWith('$body');
+function putKey(c, tk, t, val) { const fresh = !c.tracks[tk] || !c.tracks[tk].length, tr = c.tracks[tk] || (c.tracks[tk] = []), i = findKey(tr, t); if (i >= 0) { tr[i][1] = val.slice(); return; } tr.push([Math.round(t * 1000) / 1000, val.slice()]); if (fresh && !c.hold && !c.loop) { if (t > eps()) tr.push([0, [0, 0, 0]]); if (t < c.dur - eps()) tr.push([c.dur, [0, 0, 0]]); } tr.sort((a, b) => a[0] - b[0]); }
+function copyPose() { const c = clip(); if (!c || c.ragdoll) return; poseClip = {}; for (const tk of new Set([...Object.keys(c.tracks), trackKey(part, 'rot')])) if (editable(tk)) poseClip[tk] = valAt(tk, tNow); drawSliders(); said('Pose copied (' + Object.keys(poseClip).length + ' parts). Go to another moment or action and paste.'); }
+function pastePose(mirror) {
+  const c = clip(); if (!c || c.ragdoll || !poseClip) return; endGesture(); snap(); endGesture();
+  for (const [tk, val] of Object.entries(poseClip)) { const [bn, kind] = tk.split('|'), isPos = kind === 'pos'; let nb = bn, v2 = val; if (mirror) { nb = bn === '$body' ? bn : mirrorOf(bn) || bn; v2 = isPos ? [-val[0], val[1], val[2]] : [val[0], -val[1], -val[2]]; }
+    if (nb !== '$body' && !(C.bones[nb] && C.bones[nb].isBone)) continue; putKey(c, nb === '$body' ? '$body|' + kind : isPos ? nb + '|pos' : nb, tNow, v2); }
+  ed().dirty[clipName] = true; drawAll(); save();
+}
+function loopPose() { const c = clip(); if (!c || c.ragdoll) return; endGesture(); snap(); endGesture(); for (const tk of Object.keys(c.tracks)) if (editable(tk)) { const v0 = valAt(tk, 0); putKey(c, tk, 0, v0); putKey(c, tk, c.dur, v0); } ed().dirty[clipName] = true; drawAll(); save(); }
+// ---- step 1: joints ----
+const descend = (b, out = []) => { for (const c of b.children) if (c.isBone) { out.push(bname(c)); descend(c, out); } return out; };
+function mirrorOf(n) {
+  const K = KK(); if (n in K.mir) return K.mir[n];
+  // by name first (FL/FR, _l/_r, left/right), since a lopsided body has no exact mirror place; then by place
+  let hit = null; const has = (x) => x !== n && C.bones[x] && C.bones[x].isBone;
+  for (const [a, z] of [['left', 'right'], ['Left', 'Right'], ['LEFT', 'RIGHT']]) for (const [x, y] of [[a, z], [z, a]]) if (!hit && n.includes(x) && has(n.replace(x, y))) hit = n.replace(x, y);
+  const sw = { L: 'R', R: 'L', l: 'r', r: 'l' }; for (let i = 0; i < n.length && !hit; i++) if (sw[n[i]]) { const c = n.slice(0, i) + sw[n[i]] + n.slice(i + 1); if (has(c)) hit = c; }
+  if (!hit) { const tol = C.size * 0.02, me = C.bones[n], p = new THREE.Vector3().setFromMatrixPosition(K.base.bones.get(me).w), q = new THREE.Vector3(); let best = tol;
+    if (Math.abs(p.x) > tol * 0.5) for (const [b, r] of K.base.bones) { if (b === me) continue; q.setFromMatrixPosition(r.w); const dd = Math.hypot(q.x + p.x, q.y - p.y, q.z - p.z); if (dd < best) { best = dd; hit = bname(b); } } }
+  return (K.mir[n] = hit);
+}
+// move a joint by a world offset; with the two switches it brings its mirror twin and the joints below it
+function moveJoint(n, dx, dy, dz) {
+  const K0 = KK(), bb = C.bones[n]; if (K0.unQ && K0.unQ.has(bb)) { const d = new THREE.Vector3(dx, dy, dz).applyQuaternion(bb.parent.getWorldQuaternion(new THREE.Quaternion()).invert()).applyQuaternion(K0.unQ.get(bb)); dx = d.x; dy = d.y; dz = d.z; }
+  const B = ed().bones, who = new Map(), each = (nm, sx) => { if (!who.has(nm)) who.set(nm, sx); };
+  each(n, 1); if (pressed('#limb')) for (const k of descend(C.bones[n])) each(k, 1);
+  const mn = pressed('#mirror') ? mirrorOf(n) : null;
+  if (mn) { each(mn, -1); if (pressed('#limb')) for (const k of descend(C.bones[mn])) each(k, -1); }
+  for (const [nm, sx] of who) { const m = (B[nm] || [0, 0, 0]).slice(); m[0] += dx * sx; m[1] += dy; m[2] += dz; for (let i = 0; i < 3; i++) m[i] = Math.round(m[i] * 1e5) / 1e5; if (m[0] || m[1] || m[2]) B[nm] = m; else delete B[nm]; }
+  ed().moved = true; applyJoints(true); drawJoint(); save();
+}
+// pose a part: turn (degrees, same axes as the actions) and move (meters); its mirror twin takes the mirrored pose
+const r5 = (x) => Math.round(x * 1e5) / 1e5;
+function setPose(n, r, p) {
+  const P2 = ed().pose, put = (nm, rr, pp) => { rr = rr.map(r5); pp = pp.map(r5); if (rr.some(Boolean) || pp.some(Boolean)) P2[nm] = { r: rr, p: pp }; else delete P2[nm]; };
+  put(n, r, p); const mn = pressed('#mirror') ? mirrorOf(n) : null; if (mn) put(mn, [r[0], -r[1], -r[2]], [-p[0], p[1], p[2]]);
+  applyJoints(true); if (mode === 'skin') refreshLook(); drawJoint(); save();
+}
+const poseOf = (n) => ed().pose[n] || { r: [0, 0, 0], p: [0, 0, 0] };
+function nudge(n, dx, dy, dz) { if (how === 'pose') { const ps = poseOf(n); setPose(n, ps.r, [ps.p[0] + dx, ps.p[1] + dy, ps.p[2] + dz]); } else moveJoint(n, dx, dy, dz); }
+function view(dir) { const t = ctl.target, d = cam.position.distanceTo(t); cam.position.set(t.x + dir[0] * d, t.y + dir[1] * d, t.z + dir[2] * d); ctl.update(); }
+
+// ---- step 2: skin ----
+// Each skinned mesh gets a welded copy to work on: points that share a place are one point, so seams never split.
+function ensureSkin() {
+  const K = KK(); if (K.skin && K.skinStale) { // the body was posed since: the same points, in their new places
+    holdRest(); C.ent.updateMatrixWorld(true); const t = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (const M of K.skin) { const o = M.o, pos = o.geometry.attributes.position, rest = M.proxy.geometry.attributes.position.array, idx = M.proxy.geometry.index.array; o.skeleton.update();
+      for (let i = 0; i < M.n; i++) { t.fromBufferAttribute(pos, i); o.applyBoneTransform(i, t); t.applyMatrix4(o.matrixWorld); rest[i * 3] = t.x; rest[i * 3 + 1] = t.y; rest[i * 3 + 2] = t.z; }
+      for (let v = 0; v < M.nW; v++) { const i = M.mem[v][0]; M.wp[v * 3] = rest[i * 3]; M.wp[v * 3 + 1] = rest[i * 3 + 1]; M.wp[v * 3 + 2] = rest[i * 3 + 2]; } M.cp.set(M.wp); M.nrm.fill(0);
+      for (let f = 0; f < idx.length; f += 3) { const A = M.rep[idx[f]], B = M.rep[idx[f + 1]], Cc = M.rep[idx[f + 2]]; a.fromArray(M.wp, A * 3); b.fromArray(M.wp, B * 3).sub(a); c.fromArray(M.wp, Cc * 3).sub(a); b.cross(c); for (const v of [A, B, Cc]) { M.nrm[v * 3] += b.x; M.nrm[v * 3 + 1] += b.y; M.nrm[v * 3 + 2] += b.z; } }
+      for (let v = 0; v < M.nW; v++) { const l = Math.hypot(M.nrm[v * 3], M.nrm[v * 3 + 1], M.nrm[v * 3 + 2]) || 1; M.nrm[v * 3] /= l; M.nrm[v * 3 + 1] /= l; M.nrm[v * 3 + 2] /= l; }
+      M.proxy.geometry.attributes.position.needsUpdate = true; M.proxy.geometry.computeBoundingSphere(); M.proxy.geometry.computeBoundingBox(); }
+    K.skinStale = false; }
+  if (K.skin) return K.skin; K.skinStale = false;
+  holdRest(); C.ent.updateMatrixWorld(true);
+  K.skin = K.base.skins.map((sk) => {
+    const o = sk.o, g = o.geometry, pos = g.attributes.position, n = pos.count, t = new THREE.Vector3(); o.skeleton.update();
+    const rest = new Float32Array(n * 3); for (let i = 0; i < n; i++) { t.fromBufferAttribute(pos, i); o.applyBoneTransform(i, t); t.applyMatrix4(o.matrixWorld); rest[i * 3] = t.x; rest[i * 3 + 1] = t.y; rest[i * 3 + 2] = t.z; }
+    const rep = new Int32Array(n), seen = new Map(), q = 1 / (C.size * 2e-5), wp = []; let nW = 0;
+    for (let i = 0; i < n; i++) { const k = Math.round(rest[i * 3] * q) + ',' + Math.round(rest[i * 3 + 1] * q) + ',' + Math.round(rest[i * 3 + 2] * q); let w = seen.get(k); if (w === undefined) { w = nW++; seen.set(k, w); wp.push(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]); } rep[i] = w; }
+    const mem = Array.from({ length: nW }, () => []); for (let i = 0; i < n; i++) mem[rep[i]].push(i);
+    const idx = g.index ? g.index.array : Uint32Array.from({ length: n }, (_, i) => i), nb = Array.from({ length: nW }, () => []), nrm = new Float32Array(nW * 3);
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), link = (x, y) => { if (x !== y && !nb[x].includes(y)) { nb[x].push(y); nb[y].push(x); } };
+    for (let f = 0; f < idx.length; f += 3) { const A = rep[idx[f]], B = rep[idx[f + 1]], Cc = rep[idx[f + 2]]; link(A, B); link(B, Cc); link(A, Cc);
+      a.fromArray(wp, A * 3); b.fromArray(wp, B * 3).sub(a); c.fromArray(wp, Cc * 3).sub(a); b.cross(c); for (const v of [A, B, Cc]) { nrm[v * 3] += b.x; nrm[v * 3 + 1] += b.y; nrm[v * 3 + 2] += b.z; } }
+    for (let v = 0; v < nW; v++) { const l = Math.hypot(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]) || 1; nrm[v * 3] /= l; nrm[v * 3 + 1] /= l; nrm[v * 3 + 2] /= l; }
+    const wi = new Uint16Array(nW * 4), ww = new Float32Array(nW * 4), si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    for (let v = 0; v < nW; v++) { const i = mem[v][0]; let s = 0; for (let k = 0; k < 4; k++) { wi[v * 4 + k] = si.getComponent(i, k); s += ww[v * 4 + k] = sw.getComponent(i, k); } if (s > 0) for (let k = 0; k < 4; k++) ww[v * 4 + k] /= s; else ww[v * 4] = 1; }
+    // which bones this skin used as it came, and where each one's flesh sat
+    const nB = o.skeleton.bones.length, cent = new Float32Array(nB * 4), usedSet = new Set();
+    const swA = g.attributes.skinWeight, wS = swA.normalized ? 1 / (swA.array instanceof Uint8Array ? 255 : 65535) : 1; // a file may keep its weights as whole numbers
+    for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) { const w = sk.sw0[i * 4 + k] * wS, bi = sk.si0[i * 4 + k]; if (w > 0.02) usedSet.add(bi); if (w > 0.5) { cent[bi * 4] += rest[i * 3]; cent[bi * 4 + 1] += rest[i * 3 + 1]; cent[bi * 4 + 2] += rest[i * 3 + 2]; cent[bi * 4 + 3]++; } }
+    const bi = new Map(o.skeleton.bones.map((bb, i) => [bb, i])), hier = o.skeleton.bones.map((bb) => { const r = []; if (bi.has(bb.parent)) r.push(bi.get(bb.parent)); for (const ch of bb.children) if (bi.has(ch)) r.push(bi.get(ch)); return r; });
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(rest, 3)); pg.setIndex(new THREE.BufferAttribute(idx, 1));
+    const proxy = new THREE.Mesh(pg, new THREE.MeshBasicMaterial()); proxy.updateMatrixWorld(true);
+    const col = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
+    return { o, sk, n, nW, rep, mem, nb, wp, cp: Float32Array.from(wp), nrm, wi, ww, cent, used: o.skeleton.bones.map((bb, i) => i).filter((i) => (usedSet.has(i) || o.skeleton.bones[i].userData.added) && !o.skeleton.bones[i].userData.retired), hier, proxy, col, mark: new Uint8Array(nW), marked: 0, dirty: false };
+  });
+  return K.skin;
+}
+function flush(M, list) {
+  const si = M.o.geometry.attributes.skinIndex, sw = M.o.geometry.attributes.skinWeight;
+  const one = (v) => { for (const i of M.mem[v]) { si.setXYZW(i, M.wi[v * 4], M.wi[v * 4 + 1], M.wi[v * 4 + 2], M.wi[v * 4 + 3]); sw.setXYZW(i, M.ww[v * 4], M.ww[v * 4 + 1], M.ww[v * 4 + 2], M.ww[v * 4 + 3]); } };
+  if (list) for (const v of list) one(v); else for (let v = 0; v < M.nW; v++) one(v);
+  si.needsUpdate = sw.needsUpdate = true;
+}
+const getW = (M, v, b) => { let s = 0; for (let k = 0; k < 4; k++) if (M.wi[v * 4 + k] === b) s += M.ww[v * 4 + k]; return s; };
+const domBone = (M, v) => { let k0 = 0; for (let k = 1; k < 4; k++) if (M.ww[v * 4 + k] > M.ww[v * 4 + k0]) k0 = k; return M.wi[v * 4 + k0]; };
+// set one bone's share of a point; the other bones on it share out what is left
+function setW(M, v, b, t) {
+  t = clamp01(t); const o = v * 4, wi = M.wi, ww = M.ww; let slot = -1;
+  for (let k = 0; k < 4; k++) if (wi[o + k] === b) { if (slot < 0) slot = k; else { ww[o + slot] += ww[o + k]; ww[o + k] = 0; } }
+  if (slot < 0) { if (t <= 0) return; slot = 0; for (let k = 1; k < 4; k++) if (ww[o + k] < ww[o + slot]) slot = k; wi[o + slot] = b; ww[o + slot] = 0; }
+  let rest = 0; for (let k = 0; k < 4; k++) if (k !== slot) rest += ww[o + k];
+  if (rest < 1e-6) { const f = M.hier[b] && M.hier[b].length ? M.hier[b][0] : -1; for (let k = 0; k < 4; k++) if (k !== slot) ww[o + k] = 0; if (t < 1 && f >= 0) { const k2 = (slot + 1) % 4; wi[o + k2] = f; ww[o + k2] = 1 - t; } else t = 1; }
+  else { const s = (1 - t) / rest; for (let k = 0; k < 4; k++) if (k !== slot) ww[o + k] *= s; }
+  ww[o + slot] = t;
+}
+// blend points toward their neighbors (amt 0..1, a number or one per point)
+function smoothVerts(M, list, amt, iters) {
+  const L = list.length, ti = new Uint16Array(L * 4), tw = new Float32Array(L * 4), ai = [], aw = [], wi = M.wi, ww = M.ww;
+  const add = (b, w) => { if (w <= 0) return; const p = ai.indexOf(b); if (p < 0) { ai.push(b); aw.push(w); } else aw[p] += w; };
+  for (let it = 0; it < iters; it++) {
+    for (let j = 0; j < L; j++) {
+      const v = list[j], N = M.nb[v], a = N.length ? (typeof amt === 'number' ? amt : amt[j]) : 0; ai.length = aw.length = 0;
+      for (let k = 0; k < 4; k++) add(wi[v * 4 + k], ww[v * 4 + k] * (1 - a));
+      for (const u of N) for (let k = 0; k < 4; k++) add(wi[u * 4 + k], (ww[u * 4 + k] * a) / N.length);
+      let s = 0; for (let k = 0; k < 4; k++) { let m = -1; for (let x = 0; x < ai.length; x++) if (aw[x] > 0 && (m < 0 || aw[x] > aw[m])) m = x; if (m < 0) { ti[j * 4 + k] = ti[j * 4]; tw[j * 4 + k] = 0; } else { ti[j * 4 + k] = ai[m]; s += tw[j * 4 + k] = aw[m]; aw[m] = 0; } }
+      for (let k = 0; k < 4; k++) tw[j * 4 + k] /= s || 1;
+    }
+    for (let j = 0; j < L; j++) { const v = list[j]; for (let k = 0; k < 4; k++) { wi[v * 4 + k] = ti[j * 4 + k]; ww[v * 4 + k] = tw[j * 4 + k]; } }
+  }
+}
+// work the skin out from the joints: each point goes to the nearest bone it faces away from (so it never jumps a gap to
+// another limb), blended with that bone's parent and children by how near they are
+// the first bone the editor made for a model with no skeleton holds everything up but takes no skin once there are others
+function reskin(M, list) { const keep = M.used, f = keep.filter((i) => !M.o.skeleton.bones[i].userData.made); if (f.length && f.length < keep.length) M.used = f; try { return reskin0(M, list); } finally { M.used = keep; } }
+function reskin0(M, list) {
+  const bones = M.o.skeleton.bones, t = new THREE.Vector3(), segs = {}, size = C.size;
+  for (const b of M.used) {
+    const h = bones[b].getWorldPosition(new THREE.Vector3()), S = [];
+    for (const ch of bones[b].children) if (ch.isBone || (ch.userData && ch.userData.procEnd)) { ch.getWorldPosition(t); S.push([h.x, h.y, h.z, t.x, t.y, t.z]); }
+    const n = M.cent[b * 4 + 3]; if (n) { const cx = M.cent[b * 4] / n, cy = M.cent[b * 4 + 1] / n, cz = M.cent[b * 4 + 2] / n, f = S.length ? 1 : 2; S.push([h.x, h.y, h.z, h.x + (cx - h.x) * f, h.y + (cy - h.y) * f, h.z + (cz - h.z) * f]); }
+    if (!S.length) { const pb = bones[b].parent; if (pb && pb.isBone && !pb.userData.made) { pb.getWorldPosition(t); S.push([h.x, h.y, h.z, h.x + (h.x - t.x) * 0.6, h.y + (h.y - t.y) * 0.6, h.z + (h.z - t.z) * 0.6]); } else S.push([h.x, h.y, h.z, h.x, h.y, h.z]); } segs[b] = S;
+  }
+  const cp = [0, 0, 0], near = (b, x, y, z) => { let best = Infinity; for (const s of segs[b]) { const dx = s[3] - s[0], dy = s[4] - s[1], dz = s[5] - s[2], l2 = dx * dx + dy * dy + dz * dz, u = l2 ? clamp01(((x - s[0]) * dx + (y - s[1]) * dy + (z - s[2]) * dz) / l2) : 0, px = s[0] + dx * u, py = s[1] + dy * u, pz = s[2] + dz * u, dd = Math.hypot(x - px, y - py, z - pz); if (dd < best) { best = dd; cp[0] = px; cp[1] = py; cp[2] = pz; } } return best; };
+  const all = list || Array.from({ length: M.nW }, (_, i) => i), inSet = new Uint8Array(M.nW), lab = new Int32Array(M.nW).fill(-2); for (const v of all) { inSet[v] = 1; lab[v] = -1; }
+  const dist = new Float32Array(all.length * M.used.length);
+  all.forEach((v, j) => {
+    const x = M.wp[v * 3], y = M.wp[v * 3 + 1], z = M.wp[v * 3 + 2], cand = [];
+    M.used.forEach((b, ui) => { const dd = (dist[j * M.used.length + ui] = near(b, x, y, z)); cand.push([dd, b]); });
+    cand.sort((p, q2) => p[0] - q2[0]);
+    for (let c = 0; c < Math.min(3, cand.length); c++) { const dd = near(cand[c][1], x, y, z) || 1e-9; if (((x - cp[0]) * M.nrm[v * 3] + (y - cp[1]) * M.nrm[v * 3 + 1] + (z - cp[2]) * M.nrm[v * 3 + 2]) / dd > -0.2) { lab[v] = cand[c][1]; break; } }
+  });
+  // points that face no near bone take the bone of the skin around them
+  let front = []; for (const v of all) if (lab[v] === -1) for (const u of M.nb[v]) if (lab[u] >= 0 || lab[u] === -2) { front.push(v); break; }
+  while (front.length) { const next = [], setTo = []; for (const v of front) { if (lab[v] !== -1) continue; let got = -1; for (const u of M.nb[v]) { if (lab[u] >= 0) { got = lab[u]; break; } if (lab[u] === -2) got = domBone(M, u); } if (got >= 0) setTo.push([v, got]); } if (!setTo.length) break; for (const [v, g] of setTo) { lab[v] = g; for (const u of M.nb[v]) if (lab[u] === -1) next.push(u); } front = next; }
+  const ui = new Map(M.used.map((b, i) => [b, i]));
+  all.forEach((v, j) => {
+    let L = lab[v]; const row = j * M.used.length; if (L < 0 || !ui.has(L)) { let m = 0; for (let i = 1; i < M.used.length; i++) if (dist[row + i] < dist[row + m]) m = i; L = M.used[m]; }
+    const dL = dist[row + ui.get(L)], sig = Math.max(0.3 * dL, size * 1e-4), cs = [[1, L]];
+    for (const h of M.hier[L]) if (ui.has(h)) { const w = Math.min(1, Math.exp(-(dist[row + ui.get(h)] - dL) / sig)); if (w > 0.01) cs.push([w, h]); }
+    cs.sort((p, q2) => q2[0] - p[0]); let s = 0; for (let k = 0; k < 4; k++) s += k < cs.length ? cs[k][0] : 0;
+    for (let k = 0; k < 4; k++) { M.wi[v * 4 + k] = k < cs.length ? cs[k][1] : L; M.ww[v * 4 + k] = k < cs.length ? cs[k][0] / s : 0; }
+  });
+  smoothVerts(M, all, 0.5, 2);
+}
+const HEAT = [[0.42, 0.44, 0.46], [0.62, 0.6, 0.42], [0.86, 0.76, 0.2], [0.9, 0.45, 0.1], [0.85, 0.1, 0.08]], MARK = [0.25, 0.7, 1];
+function recolor(M0, list) {
+  if (!C || !KK().skin) return; const bone = C.bones[part];
+  for (const M of M0 ? [M0] : KK().skin) {
+    const b = M.o.skeleton.bones.indexOf(bone), col = M.col, one = (v) => { const w = b < 0 ? 0 : clamp01(getW(M, v, b)), x = w * 4, i = Math.min(3, Math.floor(x)), f = x - i, m = M.mark[v] ? 0.6 : 0, A = HEAT[i], B = HEAT[i + 1];
+      const r = A[0] + (B[0] - A[0]) * f, g = A[1] + (B[1] - A[1]) * f, bl = A[2] + (B[2] - A[2]) * f; for (const p of M.mem[v]) col.setXYZ(p, r, g, bl); };
+    if (list && M0) for (const v of list) one(v); else for (let v = 0; v < M.nW; v++) one(v);
+    col.needsUpdate = true; updateMarks(M);
+  }
+}
+// marked skin is drawn as its own triangles on top, so the mark stops exactly at their edges
+const markMat = new THREE.MeshBasicMaterial({ color: 0x3fb2ff, transparent: true, opacity: 0.78, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false });
+function updateMarks(M) {
+  const idx = M.proxy.geometry.index.array, out = [], mm = M.sk.markMesh; if (!mm) return;
+  if (M.marked) for (let f = 0; f < idx.length; f += 3) if (M.mark[M.rep[idx[f]]] && M.mark[M.rep[idx[f + 1]]] && M.mark[M.rep[idx[f + 2]]]) out.push(idx[f], idx[f + 1], idx[f + 2]);
+  mm.geometry.setIndex(out); mm.visible = mode === 'skin' && out.length > 0; M.markTris = out.length / 3;
+}
+// what the model is drawn with in each step
+const wMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }), wFlat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, flatShading: true }), wireMat = new THREE.MeshBasicMaterial({ wireframe: true, color: 0x0c0e10, transparent: true, opacity: 0.55 });
+function refreshLook() {
+  if (!C) return; const K = KK(); if (mode === 'skin') ensureSkin();
+  K.base.skins.forEach((sk, i) => {
+    const g = sk.o.geometry;
+    if (mode === 'skin' && !sk.markMesh) { const mg = new THREE.BufferGeometry(); for (const a of ['position', 'skinIndex', 'skinWeight']) mg.setAttribute(a, g.attributes[a]); mg.setIndex([]); sk.markMesh = new THREE.SkinnedMesh(mg, markMat); sk.markMesh.bind(sk.o.skeleton, sk.o.bindMatrix); sk.markMesh.frustumCulled = false; sk.markMesh.raycast = () => {}; sk.markMesh.renderOrder = 5; sk.o.parent.add(sk.markMesh); sk.markMesh.position.copy(sk.o.position); sk.markMesh.quaternion.copy(sk.o.quaternion); sk.markMesh.scale.copy(sk.o.scale); }
+    if (sk.markMesh && mode !== 'skin') sk.markMesh.visible = false;
+    const look = origOn ? 'plain' : lookSel; const wires = mode === 'skin' && look === 'tri'; if (wires && !sk.wire) { sk.wire = new THREE.SkinnedMesh(g, wireMat); sk.wire.bind(sk.o.skeleton, sk.o.bindMatrix); sk.wire.frustumCulled = false; sk.wire.raycast = () => {}; sk.o.parent.add(sk.wire); sk.wire.position.copy(sk.o.position); sk.wire.quaternion.copy(sk.o.quaternion); sk.wire.scale.copy(sk.o.scale); } if (sk.wire) sk.wire.visible = wires;
+    if (mode === 'skin' && look !== 'plain') { g.setAttribute('color', K.skin[i].col); sk.o.material = look === 'tri' ? wFlat : wMat; return; }
+    if (sk.col0) g.setAttribute('color', sk.col0); else if (g.attributes.color) g.deleteAttribute('color');
+    if (mode === 'bone' && how === 'joint' && pressed('#ghost')) { if (!sk.ghost) { const mk = (m) => { const c = m.clone(); c.transparent = true; c.opacity = 0.32; c.depthWrite = false; return c; }; sk.ghost = Array.isArray(sk.mat) ? sk.mat.map(mk) : mk(sk.mat); } sk.o.material = sk.ghost; }
+    else sk.o.material = sk.mat;
+  });
+  if (mode === 'skin' && !origOn) { recolor(); if (look === 'plain') for (const M of K.skin) updateMarks(M); }
+}
+// where a pointer lands on the resting skin
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function setRay(e) { const r = renderer.domElement.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam); }
+// while the body is held in an action, walking or bending, the pointer must land on the skin where it is right now
+function syncGeo() {
+  const K = KK(), S = K.skin, live = mode === 'skin' && !!(sHold || pressed('#bend')); if ((!live && !K.geoLive) || (live && K.geoFrame === frameNo)) return; K.geoFrame = frameNo; K.geoLive = live;
+  if (!live) holdRest(); C.ent.updateMatrixWorld(true); const t = new THREE.Vector3();
+  for (const M of S) { const o = M.o, pos = o.geometry.attributes.position, at = M.proxy.geometry.attributes.position.array; o.skeleton.update();
+    for (let i = 0; i < M.n; i++) { t.fromBufferAttribute(pos, i); o.applyBoneTransform(i, t); t.applyMatrix4(o.matrixWorld); at[i * 3] = t.x; at[i * 3 + 1] = t.y; at[i * 3 + 2] = t.z; }
+    for (let v = 0; v < M.nW; v++) { const i = M.mem[v][0]; M.cp[v * 3] = at[i * 3]; M.cp[v * 3 + 1] = at[i * 3 + 1]; M.cp[v * 3 + 2] = at[i * 3 + 2]; }
+    M.proxy.geometry.attributes.position.needsUpdate = true; M.proxy.geometry.computeBoundingSphere(); M.proxy.geometry.computeBoundingBox(); }
+}
+function hitAt(e) {
+  const S = ensureSkin(); syncGeo(); setRay(e); const h = ray.intersectObjects(S.map((M) => M.proxy), false)[0]; if (!h) return null;
+  const M = S.find((m) => m.proxy === h.object); return { M, p: h.point, n: h.face.normal, seeds: [M.rep[h.face.a], M.rep[h.face.b], M.rep[h.face.c]] };
+}
+const brushR = () => (C.size * +$('#bsize').value) / 100;
+// the points within reach of a spot, walking along the skin so the brush never jumps a gap
+function region(M, seeds, p, R) {
+  const out = [], dd = [], seen = new Set(seeds), q = [...seeds];
+  while (q.length) { const v = q.pop(), d = Math.hypot(M.cp[v * 3] - p.x, M.cp[v * 3 + 1] - p.y, M.cp[v * 3 + 2] - p.z); if (d > R && !seeds.includes(v)) continue; out.push(v); dd.push(Math.min(d, R)); for (const u of M.nb[v]) if (!seen.has(u)) { seen.add(u); q.push(u); } }
+  return [out, dd];
+}
+function nearestVert(M, x, y, z, R) { let best = R, hit = -1; for (let v = 0; v < M.nW; v++) { const d = Math.hypot(M.wp[v * 3] - x, M.wp[v * 3 + 1] - y, M.wp[v * 3 + 2] - z); if (d < best) { best = d; hit = v; } } return hit; }
+function stamp(M, seeds, p, kind, boneName) {
+  const R = brushR(), [vs, dd] = region(M, seeds, p, R), str = +$('#bstr').value / 100, b = M.o.skeleton.bones.indexOf(C.bones[boneName]);
+  if (kind === 'mark') { for (const v of vs) if (!M.mark[v]) { M.mark[v] = 1; M.marked++; } }
+  else if (kind === 'smooth') smoothVerts(M, vs, dd.map((d) => str * (1 - d / R)), 1);
+  else if (b >= 0) vs.forEach((v, j) => { const f = (1 - (dd[j] / R) ** 2) * str * 0.5; setW(M, v, b, getW(M, v, b) + (kind === 'add' ? f : -f)); });
+  if (kind !== 'mark') { flush(M, vs); M.dirty = true; }
+  recolor(M, vs);
+}
+function paintAt(e) {
+  const h = hitAt(e); if (!h) return false; const R = brushR();
+  if (stroke.last && stroke.last.distanceTo(h.p) < R * 0.22) return true; stroke.last = h.p.clone();
+  if (stroke.type === 'mark' && look === 'tri') { for (const v of h.seeds) if (!h.M.mark[v]) { h.M.mark[v] = 1; h.M.marked++; } recolor(h.M, h.seeds); stroke.last = null; return true; }
+  stamp(h.M, h.seeds, h.p, stroke.type, part);
+  if (pressed('#pmirror') && stroke.type !== 'mark') { const M = h.M, s0 = h.seeds[0], v = nearestVert(M, -M.wp[s0 * 3], M.wp[s0 * 3 + 1], M.wp[s0 * 3 + 2], R); if (v >= 0 && !h.seeds.includes(v)) stamp(M, [v], new THREE.Vector3(M.cp[v * 3], M.cp[v * 3 + 1], M.cp[v * 3 + 2]), stroke.type, mirrorOf(part) || part); }
+  return true;
+}
+function markPiece(h) { const M = h.M, q = [h.seeds[0]], seen = new Set(q); while (q.length) { const v = q.pop(); if (!M.mark[v]) { M.mark[v] = 1; M.marked++; } for (const u of M.nb[v]) if (!seen.has(u)) { seen.add(u); q.push(u); } } recolor(M); drawSpot(); }
+const markedOf = (M) => { const l = []; for (let v = 0; v < M.nW; v++) if (M.mark[v]) l.push(v); return l; };
+function spot(kind) {
+  const S = ensureSkin(); if (!S.some((M) => M.marked)) return; endGesture(); snapSkin(); endGesture();
+  for (const M of S) {
+    const L = markedOf(M); if (!L.length) continue; const edge = new Set(); for (const v of L) for (const u of M.nb[v]) if (!M.mark[u]) { edge.add(u); edge.add(v); }
+    const b = M.o.skeleton.bones.indexOf(C.bones[part]);
+    if (kind === 'move') { if (b < 0) continue; for (const v of L) { M.wi[v * 4] = b; M.ww[v * 4] = 1; for (let k = 1; k < 4; k++) { M.wi[v * 4 + k] = b; M.ww[v * 4 + k] = 0; } } smoothVerts(M, [...edge].filter((u) => !M.mark[u]), 0.5, 1); }
+    else if (kind === 'smooth') smoothVerts(M, L, 0.6, +$('#sLevel').value);
+    else if (kind === 'redo') { reskin(M, L); smoothVerts(M, [...edge], 0.5, 1); }
+    else if (kind === 'piece') { const sum = new Map(); for (const v of L) for (let k = 0; k < 4; k++) sum.set(M.wi[v * 4 + k], (sum.get(M.wi[v * 4 + k]) || 0) + M.ww[v * 4 + k]); let top = -1, tw = -1; for (const [bb, w] of sum) if (w > tw) { tw = w; top = bb; } for (const v of L) for (let k = 0; k < 4; k++) { M.wi[v * 4 + k] = top; M.ww[v * 4 + k] = k ? 0 : 1; } }
+    flush(M); M.dirty = true;
+  }
+  recolor(); saveSkin(); drawAll();
+}
+function reskinAll() { const S = ensureSkin(); endGesture(); snapSkin(); endGesture(); $('#status').textContent = 'Working the skin out…'; for (const M of S) { reskin(M, null); flush(M); M.dirty = true; } ed().moved = false; recolor(); saveSkin(); drawAll(); }
+function skinBack() { const S = ensureSkin(); endGesture(); snapSkin(); endGesture(); for (const M of S) { const si = M.o.geometry.attributes.skinIndex, sw = M.o.geometry.attributes.skinWeight; si.array.set(M.sk.si0); sw.array.set(M.sk.sw0); si.needsUpdate = sw.needsUpdate = true; for (let v = 0; v < M.nW; v++) { const i = M.mem[v][0]; let s = 0; for (let k = 0; k < 4; k++) { M.wi[v * 4 + k] = M.sk.si0[i * 4 + k]; s += M.ww[v * 4 + k] = M.sk.sw0[i * 4 + k]; } for (let k = 0; k < 4; k++) M.ww[v * 4 + k] /= s || 1; } M.dirty = true; M.asCame = true; } recolor(); saveSkin(); drawAll(); }
+function clearMarks() { if (!KK().skin) return; for (const M of KK().skin) { M.mark.fill(0); M.marked = 0; } recolor(); drawSpot(); }
+function drawSpot() { const n = KK().skin ? KK().skin.reduce((s, M) => s + M.marked, 0) : 0; $('#spotLab').textContent = n ? 'The marked spot (' + n + ' points). What is wrong with it?' : look === 'tri' ? 'Nothing is marked yet. Use "Mark a bad spot" and rub over the triangles to fix, taking in a few good ones around them.' : 'Nothing is marked yet. Use "Mark a bad spot" and rub over it, taking in a little of the good skin around it.'; for (const id of ['#sMove', '#sSmooth', '#sRedo', '#sPiece', '#sClear', '#sLevel']) $(id).disabled = !n; }
+const ring = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.9, side: THREE.DoubleSide })); ring.renderOrder = 12; ring.visible = false; scene.add(ring);
+const Z = new THREE.Vector3(0, 0, 1);
+function showRing(h) { ring.visible = !!h; if (h) { ring.position.copy(h.p).addScaledVector(h.n, C.size * 0.002); ring.quaternion.setFromUnitVectors(Z, h.n); ring.scale.setScalar(brushR()); } }
+
+// three rings around the picked part: drag one to turn the part (red nods, green turns, blue rolls)
+const giz = new THREE.Group(), gHit = [], AX = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+[0xe2584c, 0x66c466, 0x4f93e6].forEach((col, a) => { const r = new THREE.Mesh(new THREE.TorusGeometry(1, 0.016, 8, 72), new THREE.MeshBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: 0.95 })), h = new THREE.Mesh(new THREE.TorusGeometry(1, 0.1, 6, 36), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false }));
+  for (const m of [r, h]) { if (a === 0) m.rotation.y = Math.PI / 2; if (a === 1) m.rotation.x = Math.PI / 2; m.renderOrder = 13; giz.add(m); } h.userData.a = a; gHit.push(h); });
+giz.visible = false; scene.add(giz);
+const gizOn = () => !!C && !origOn && ((mode === 'bone' && how === 'pose') || (mode === 'anim' && !playing && clip() && !clip().ragdoll));
+function placeGiz() { giz.visible = gizOn(); if (!giz.visible) return; const b = C.bones[part === '$body' ? D().body : part]; if (!b) { giz.visible = false; return; } b.getWorldPosition(giz.position); giz.quaternion.copy(C.ent.quaternion); giz.scale.setScalar(cam.position.distanceTo(giz.position) * (innerWidth < 700 ? 0.13 : 0.08)); giz.updateMatrixWorld(true); }
+const turnNow = () => (mode === 'bone' ? poseOf(part).r.slice() : valAt(trackKey(part, 'rot'), tNow));
+function ringAngle(e, s) { setRay(e); const pt = ray.ray.intersectPlane(s.plane, new THREE.Vector3()); if (!pt) return null; pt.sub(s.c); return Math.atan2(pt.dot(s.w), pt.dot(s.u)); }
+function turnTo(axis, deg) { deg = Math.round(deg); if (mode === 'bone') { const ps = poseOf(part), rr = ps.r.slice(); rr[axis] = deg; setPose(part, rr, ps.p); } else setVal('rot', axis, deg); }
+
+// ---- drawing the controls ----
+function drawSliders() {
+  if (!C) return;
+  const c = clip(), off = !c || !!c.ragdoll;
+  $('#animHelp').textContent = off ? 'This one is not keyed: the body goes limp and falls by itself. Press Play to watch it.' : 'Step 3. Tap a dot on the model (or pick a part below), drag the time line to a moment, then move a slider. A key is saved at that moment for that part. Drag a key sideways to change when it happens.' + (C.legs.some((L) => [L.up, L.low].includes(part)) ? ' Legs follow their planted feet, so turning a leg bone shows only while the feet are let go.' : '');
+  const r = off ? [0, 0, 0] : valAt(trackKey(part, 'rot'), tNow), p = off ? [0, 0, 0] : valAt(trackKey(part, 'pos'), tNow);
+  'xyz'.split('').forEach((a, i) => { for (const [id, v] of [['r' + a, r[i]], ['p' + a, p[i] * 1000]]) { if (document.activeElement !== $('#' + id)) $('#' + id).value = v; if (document.activeElement !== $('#' + id + 'n')) $('#' + id + 'n').value = Math.round(v * 10) / 10; $('#' + id).disabled = $('#' + id + 'n').disabled = off; } });
+  $('#posLab').textContent = part === '$body' ? 'Move the whole body (millimeters)' : 'Move this part (millimeters)';
+  const tr = c && c.tracks[trackKey(part, 'rot')], i = findKey(tr, tNow), tp = c && c.tracks[trackKey(part, 'pos')], j = findKey(tp, tNow), has = i >= 0 || j >= 0;
+  $('#delKey').disabled = !has; $('#ease').disabled = !has; $('#ease').value = has ? (i >= 0 ? tr[i][2] : tp[j][2]) || '' : '';
+  $('#dur').value = c ? c.dur : ''; $('#dur').disabled = off; $('#undo').disabled = $('#undo2').disabled = $('#undo3').disabled = !undo.length;
+  $('#resetClip').disabled = !ed().dirty[clipName]; $('#kCopy').disabled = $('#kLoop').disabled = off; $('#kPaste').disabled = $('#kPasteM').disabled = off || !poseClip;
+}
+function drawTimeline() {
+  const c = clip(), tl = $('#tl'); tl.innerHTML = ''; if (!c) return;
+  const keys = Object.keys(c.tracks), mine = [trackKey(part, 'rot'), trackKey(part, 'pos')];
+  const rows = [...new Set([...mine.filter((k) => keys.includes(k) || k === mine[0]), ...keys])];
+  if (c.ragdoll) { tl.innerHTML = '<div class="tr ro"><span class="nm">Goes limp</span><div class="lane"></div></div>'; return; }
+  for (const tk of rows) {
+    const ro = tk[0] === '$' && !tk.startsWith('$body'), [bn, kind] = tk.split('|'), pt = bn, row = document.createElement('div');
+    row.className = 'tr' + (mine.includes(tk) ? ' on' : '') + (ro ? ' ro' : '');
+    const nm = document.createElement(ro ? 'span' : 'button'); nm.className = 'nm'; nm.textContent = ro ? SPECIAL[tk] || tk : label(pt) + (kind === 'pos' ? ' (move)' : ''); nm.title = nm.textContent;
+    if (!ro) nm.onclick = () => { part = pt; drawAll(); };
+    const lane = document.createElement('div'); lane.className = 'lane'; lane.dataset.tk = tk;
+    lane.onpointerdown = (e) => { if (e.target !== lane) return; seek(((e.clientX - lane.getBoundingClientRect().left) / lane.clientWidth) * c.dur); if (!ro && part !== pt) { part = pt; drawAll(); } scrubFrom(lane, e); };
+    (c.tracks[tk] || []).forEach((k, idx) => {
+      const b = document.createElement('button'); b.className = 'k' + (Math.abs(k[0] - tNow) < eps() ? ' at' : ''); b.style.left = (k[0] / c.dur) * 100 + '%'; b.setAttribute('aria-label', (ro ? SPECIAL[tk] || tk : label(pt)) + ' key at ' + k[0].toFixed(2) + ' seconds');
+      b.onpointerdown = (e) => { e.stopPropagation(); if (!ro) part = pt; seek(k[0]); if (ro) { drawAll(); return; } dragKey(b, lane, tk, k, e); };
+      lane.appendChild(b);
+    });
+    row.append(nm, lane); tl.appendChild(row);
+  }
+  const head = document.createElement('div'); head.id = 'head'; tl.appendChild(head); tl.style.position = 'relative'; placeHead();
+}
+function placeHead() { const h = $('#head'), lane = $('#tl .lane'), c = clip(); if (!h || !lane || !c) return; h.style.left = lane.offsetLeft + (Math.min(tNow, c.dur) / c.dur) * lane.clientWidth + 'px'; h.style.height = $('#tl').scrollHeight + 'px'; $('#tnow').textContent = tNow.toFixed(2) + ' s of ' + c.dur.toFixed(2); }
+const laneOf = (tk) => [...document.querySelectorAll('#tl .lane')].find((l) => l.dataset.tk === tk); // the time line is redrawn often: look the lane up fresh
+function scrubFrom(lane0, e) {
+  const c = clip(), tk = lane0.dataset.tk, mv = (ev) => { const lane = laneOf(tk); if (lane) seek(((ev.clientX - lane.getBoundingClientRect().left) / lane.clientWidth) * c.dur, true); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); drawAll(); }; addEventListener('pointermove', mv); addEventListener('pointerup', up);
+}
+function dragKey(b0, lane0, tk, k, e) {
+  const c = clip(); let moved = false; const x0 = e.clientX;
+  const mv = (ev) => { if (!moved && Math.abs(ev.clientX - x0) < 4) return; if (!moved) { endGesture(); snap(); moved = true; }
+    const lane = laneOf(tk); if (!lane) return; k[0] = Math.round(Math.max(0, Math.min(c.dur, ((ev.clientX - lane.getBoundingClientRect().left) / lane.clientWidth) * c.dur)) * 100) / 100; tNow = k[0]; drawTimeline(); drawSliders(); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); if (moved) { c.tracks[tk].sort((a, z) => a[0] - z[0]); ed().dirty[clipName] = true; endGesture(); save(); } drawAll(); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up); drawAll();
+}
+function drawSel() { $('#sel').textContent = mode === 'anim' ? label(part) : 'Bone: ' + part + (mode === 'bone' && pressed('#mirror') && mirrorOf(part) ? ' (twin: ' + mirrorOf(part) + ')' : ''); drawSliders(); }
+function drawJoint() {
+  const pz = how === 'pose', ps = poseOf(part), mv = pz ? ps.p : ed().bones[part] || [0, 0, 0], put = (id, v, dp) => { if (document.activeElement !== $(id)) $(id).value = v; if (document.activeElement !== $(id + 'n')) $(id + 'n').value = Math.round(v * dp) / dp; };
+  'xyz'.split('').forEach((a, i) => { put('#j' + a, mv[i] * 1000, 10); put('#t' + a, ps.r[i], 1); });
+  $('#poseRot').hidden = !pz; $('#limb').hidden = pz; $('#ghost').hidden = pz;
+  $('#jLab').textContent = pz ? 'Move the part (millimeters; dragging its dot or the arrow keys do this too)' : 'Exact move of the picked joint (millimeters from where it was; arrow keys nudge it too)';
+  $('#boneHelp').textContent = pz ? 'Step 1. Pose the part: turn it or move it and its skin comes along, for example a head that should look straight ahead. This is how the body stands from here on, in the Skin and Animate steps too. If the skin creases where it turned, fix that in step 2.' : "Step 1. Drag each joint to where the body really bends. This is the model's skeleton for everything, not for one action. Check from the side too: joints belong inside the body, not on its skin. The skin does not move while you place joints. To turn or move a part with its skin, switch to \"Pose the part\".";
+  $('#roleNow').textContent = C.bones[part] && C.bones[part].isBone ? part + ': ' + jobOf(part) : '';
+  const dd = D(), ex = EXPORTS[dd.id]; $('#removeModel').hidden = !dd.uploaded; $('#autoRow').hidden = !(dd.made && boneNames().length <= 1); $('#fileNote').textContent = (dd.uploaded ? dd.file + ', ' + mb(dd.size) + '. ' + (dd.where === 'asset' ? 'Claude can read this file.' : dd.where === 'browser' ? 'Kept in this browser' + (inClaude ? ' only: Claude cannot read it' + (dd.keepNote ? ' (' + dd.keepNote + ')' : '') + '.' : '.') : dd.where === undefined || dd.where === '' ? (dd.keepNote === undefined ? '' : 'Not kept: add it again next time.') : '') + (dd.speed && (dd.legs || []).length ? ' Walking legs found: ' + dd.legs.length + '. Press "While walking" in Animate to see them step.' : dd.speed ? ' It has no walking legs, but it rolls, flies, floats or swims: press "While walking" in Animate to see it move.' : ' No walking legs found. A leg is two bones in a row (thigh, shin) that end near the floor, one left and one right: add the missing joints in Bones and the walk appears by itself.') + (dd.over ? ' Only the first ' + IMPORT_MAX + ' animations can be edited here; the other ' + dd.over + ' are kept as they are in the file you save.' : '') + (dd.left ? ' ' + dd.left + ' animation tracks of the file are not shown here (size changes, shape keys, parts that are not bones). ' + (dd.made ? 'Shape keys are kept in the file you save; moves of whole parts are not.' : 'They are kept in the file you save.') : '') : '') + (ex ? ' Last saved file: ' + ex.file + ', ' + mb(ex.size) + '.' : '');
+  $('#jreset').disabled = !(pz ? ed().pose[part] : ed().bones[part]); $('#jresetAll').disabled = !Object.keys(ed().bones).length && !Object.keys(ed().pose).length; if (document.activeElement !== $('#note')) $('#note').value = ed().note || '';
+}
+function drawAll() {
+  $('#clip').value = clipName; if (mode === 'anim') $('#bone').value = part; else { $('#bone2').value = part; $('#bone3').value = part; }
+  drawTimeline(); drawSel(); drawJoint(); $('#play').textContent = playing ? 'Pause' : 'Play';
+  $('#bsizeN').textContent = Math.round(brushR() * 1000) + ' mm'; $('#bstrN').textContent = $('#bstr').value + '%';
+  const hc = sHold && sHold !== '$walk' ? D().clips[sHold] : null; $('#sclip').value = sHold; $('#splay').disabled = $('#stime').disabled = !hc; $('#splay').textContent = sPlay ? 'Pause' : 'Play'; $('#bend').disabled = !!sHold; if (hc && document.activeElement !== $('#stime')) $('#stime').value = sT / hc.dur; $('#stimeN').textContent = hc ? sT.toFixed(2) + ' s' : '';
+  if (origOn) $('#status').textContent = 'This is the model as it came. Press "As it came" again to go back to your version.';
+  else if (mode === 'skin') { drawSpot(); $('#status').textContent = ed().moved ? 'You moved joints. Press "Work the skin out again for these joints" so the skin fits them.' : ''; } else if (C) $('#status').textContent = '';
+}
+function seek(t, light) { const c = clip(); playing = false; tNow = Math.max(0, Math.min(c ? c.dur : 0, t)); if (light) { placeHead(); drawSliders(); } else drawAll(); }
+// look at the model as it came (joints, pose and skin), then go back to your version
+function showOrig(on) {
+  if (!C || on === origOn) return; const K = KK(); origOn = on;
+  for (const sk of K.base.skins) { const si = sk.o.geometry.attributes.skinIndex, sw = sk.o.geometry.attributes.skinWeight; if (on) { sk.keepI = si.array.slice(); sk.keepW = sw.array.slice(); si.array.set(sk.si0); sw.array.set(sk.sw0); } else { si.array.set(sk.keepI); sw.array.set(sk.keepW); } si.needsUpdate = sw.needsUpdate = true; }
+  applyJoints(!(mode === 'anim' || (mode === 'skin' && sHold))); $('#panel').inert = on; $('#panel').style.opacity = on ? 0.45 : ''; $('#asCame').setAttribute('aria-pressed', on); if (K.skin) for (const M of K.skin) if (M.sk.markMesh) M.sk.markMesh.visible = !on && mode === 'skin' && M.markTris > 0;
+  refreshLook(); drawAll();
+}
+async function rebuild() {
+  const id = D().id, K = cache[id], keepPart = part, m = mode; clearTimeout(skinT); skinT = null; await storeSkin(K);
+  if (C) { scene.remove(C.ent); dropHelper(); C = null; } disposeK(K); delete cache[id];
+  await pick(cur, true); if (C && C.bones[keepPart] && boneNames().includes(keepPart)) part = keepPart; setMode(m);
+}
+const rigSay = (t) => { $('#rigMsg').textContent = t || ''; };
+// ---- a skeleton made from the shape (tools/editor/shape.mjs) ----
+/*SHAPE*/
+async function autoRig() {
+  if (busy || origOn || !C) return false; const d = D(), K = KK(), names = boneNames();
+  if (!d.made) return rigSay('This model came with a skeleton, so there is nothing to make. Move its joints or add bones instead.'), false;
+  if (names.length > 1) return rigSay('It already has bones you added. Remove them (or press Undo) and "Rig it for me" starts from the bare model.'), false;
+  setMode('bone'); lock(true, 'Reading the shape…'); await new Promise((r) => setTimeout(r, 30)); let made = null, stiff = 0;
+  try {
+    holdRest(); C.ent.updateMatrixWorld(true); const pts = surfacePoints(K, 60000);
+    const nl0 = +$('#rigLegs').value || 0, ty = $('#rigType').value; made = readShape(pts, names[0], { type: nl0 && ty === 'auto' ? 'legs' : ty, legs: nl0 });
+    if (!made || !made.joints.length) { lock(false, ''); return rigSay('The shape could not be read. Add the bones by hand.'), false; }
+    endGesture(); snap(); endGesture(); for (const j of made.joints) ed().rig.push({ op: 'add', name: j.name, parent: j.parent, role: j.role, at: j.at });
+    lock(false, ''); await rebuild(); reskinAll(); if (undo.length && undo[undo.length - 1].skin) undo.pop(); // one Undo takes the bones and their skin back together
+    // a wheel turns all the way round: only the wheel itself may follow its bone, and all of it does
+    for (const j of made.joints) { if (!j.disc || !C.bones[j.name] || !C.bones[j.parent]) continue;
+      for (const M of ensureSkin()) { const bi = M.o.skeleton.bones.indexOf(C.bones[j.name]), pi = M.o.skeleton.bones.indexOf(C.bones[j.parent]); if (bi < 0 || pi < 0) continue; let ch = false;
+        for (let v = 0; v < M.nW; v++) { const dx = Math.abs(M.wp[v * 3] - j.at[0]), dr = Math.hypot(M.wp[v * 3 + 1] - j.at[1], M.wp[v * 3 + 2] - j.at[2]), inside = dr <= j.disc.r * 1.06 && dx <= j.disc.thick * 0.62; let has = false;
+          for (let k = 0; k < 4; k++) if (M.ww[v * 4 + k] > 0 && M.wi[v * 4 + k] === bi) has = true;
+          if (inside) { M.wi[v * 4] = bi; M.ww[v * 4] = 1; for (let k = 1; k < 4; k++) { M.wi[v * 4 + k] = 0; M.ww[v * 4 + k] = 0; } ch = true; }
+          else if (has) { let rest = 0; for (let k = 0; k < 4; k++) if (M.wi[v * 4 + k] === bi) { M.ww[v * 4 + k] = 0; } else rest += M.ww[v * 4 + k]; if (rest > 1e-6) { for (let k = 0; k < 4; k++) M.ww[v * 4 + k] /= rest; } else { M.wi[v * 4] = pi; M.ww[v * 4] = 1; for (let k = 1; k < 4; k++) { M.wi[v * 4 + k] = 0; M.ww[v * 4 + k] = 0; } } ch = true; } }
+        if (ch) { flush(M); M.dirty = true; } } }
+    stiff = stiffParts($('#rigSkin').value); saveSkin(); recolor(); save();
+  } catch (e) { lock(false, ''); return rigSay('The shape could not be read (' + ((e && e.message) || 'error') + '). Add the bones by hand.'), false; }
+  const dd = D(), nl = (dd.legs || []).length, moves = dd.speed ? (nl ? ' Walking legs found: ' + nl + '.' : ' It can be moved about: press Walk in step 3.') : '';
+  rigSay('Made ' + made.joints.length + ' bones for ' + made.kind + ' and gave them skin.' + moves + (stiff ? ' ' + stiff + ' separate pieces of the model each follow one bone stiffly, as machine parts do.' : '') + (made.notes.length ? ' ' + made.notes.join(' ') : '') + ' Check each joint from the front and the side, drag what sits wrong, then press "Work the skin out again for these joints" in step 2. If it read the body wrong, press Undo, choose what it is, and press again.'); drawAll(); return true;
+}
+// points spread evenly over the model's surface (by triangle size, not by how finely a part is modeled)
+function surfacePoints(K, want) {
+  const tri = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(); let A = 0;
+  for (const sk of K.base.skins) { const g = sk.o.geometry, pos = g.attributes.position, ix = g.index, nf = (ix ? ix.count : pos.count) / 3 | 0, W = [];
+    for (let i = 0; i < pos.count; i++) { a.fromBufferAttribute(pos, i).applyMatrix4(sk.o.matrixWorld); W.push(a.x, a.y, a.z); }
+    for (let f = 0; f < nf; f++) { const i0 = (ix ? ix.getX(f * 3) : f * 3) * 3, i1 = (ix ? ix.getX(f * 3 + 1) : f * 3 + 1) * 3, i2 = (ix ? ix.getX(f * 3 + 2) : f * 3 + 2) * 3;
+      a.set(W[i0], W[i0 + 1], W[i0 + 2]); b.set(W[i1], W[i1 + 1], W[i1 + 2]).sub(a); c.set(W[i2], W[i2 + 1], W[i2 + 2]).sub(a); const ar = b.clone().cross(c).length() / 2; if (!(ar > 0) || !isFinite(ar)) continue; A += ar; tri.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, ar); } }
+  const out = []; let carry = 0, seed = 1; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  for (let t = 0; t < tri.length; t += 10) { carry += (tri[t + 9] / A) * want; while (carry >= 1) { carry--; let u = rnd(), v = rnd(); if (u + v > 1) { u = 1 - u; v = 1 - v; } out.push(tri[t] + tri[t + 3] * u + tri[t + 6] * v, tri[t + 1] + tri[t + 4] * u + tri[t + 7] * v, tri[t + 2] + tri[t + 5] * u + tri[t + 8] * v); } }
+  return out;
+}
+// machine parts do not bend: a separate piece of the mesh that mostly belongs to one bone follows that bone alone.
+// how: 'auto' (only for a model built of separate pieces), 'stiff' (every piece, and every point of what is left), 'soft' (never)
+function stiffParts(how) {
+  if (how === 'soft') return 0; let done = 0;
+  for (const M of ensureSkin()) {
+    const lab = new Int32Array(M.nW).fill(-1), isl = [];
+    for (let s0 = 0; s0 < M.nW; s0++) { if (lab[s0] >= 0) continue; const q = [s0], id = isl.length, vs = []; lab[s0] = id; while (q.length) { const v = q.pop(); vs.push(v); for (const u of M.nb[v]) if (lab[u] < 0) { lab[u] = id; q.push(u); } } isl.push(vs); }
+    const bigOnes = isl.filter((vs) => vs.length >= Math.max(8, M.nW * 0.005)), covered = bigOnes.reduce((t, vs) => t + vs.length, 0);
+    if (how === 'auto' && !(bigOnes.length >= 4 && covered >= M.nW * 0.8)) continue; let ch = false;
+    for (const vs of isl) { const sum = new Map(); let tot = 0; for (const v of vs) for (let k = 0; k < 4; k++) { const w = M.ww[v * 4 + k]; if (w > 0) { sum.set(M.wi[v * 4 + k], (sum.get(M.wi[v * 4 + k]) || 0) + w); tot += w; } }
+      let top = -1, tw = 0; for (const [bi, w] of sum) if (w > tw) { tw = w; top = bi; } if (top < 0) continue; const share = tw / (tot || 1);
+      if (share >= (how === 'stiff' ? 0.9 : 0.6)) { if (sum.size > 1) { for (const v of vs) { M.wi[v * 4] = top; M.ww[v * 4] = 1; for (let k = 1; k < 4; k++) { M.wi[v * 4 + k] = 0; M.ww[v * 4 + k] = 0; } } ch = true; } done++; }
+      else if (how === 'stiff') { for (const v of vs) { let k0 = 0; for (let k = 1; k < 4; k++) if (M.ww[v * 4 + k] > M.ww[v * 4 + k0]) k0 = k; const bi = M.wi[v * 4 + k0]; M.wi[v * 4] = bi; M.ww[v * 4] = 1; for (let k = 1; k < 4; k++) { M.wi[v * 4 + k] = 0; M.ww[v * 4 + k] = 0; } } ch = true; done++; } }
+    if (ch) { flush(M); M.dirty = true; }
+  }
+  if (done) { recolor(); drawAll(); } return done;
+}
+async function rigOp(op) {
+  if (origOn || !C) return false; const d = D(), names = boneNames(), usedByWalk = (n) => JSON.stringify([d.legs, d.spine, d.wheels, d.springs, d.pistons, d.body, d.beacon, d.ends]).includes('"' + n + '"'); rigSay('');
+  if (op.op === 'role') { if (!C.bones[op.name] || !names.includes(op.name)) return false; if (!ROLE[op.role]) return false; if (jobOf(op.name) !== 'It moves only when you key it.' && !roleOps().has(op.name)) return rigSay(op.name + ' already has a job: ' + jobOf(op.name)), false;
+    endGesture(); snap(); endGesture(); ed().rig.push(op); applyJoints(); drawAll(); save(); return true; }
+  if (op.op === 'add') { if (!/^[A-Za-z][A-Za-z0-9_]{0,23}$/.test(op.name)) return rigSay('Give the new bone a short name of letters and numbers, starting with a letter.'), false; if (C.bones[op.name]) return rigSay('There is already a bone called ' + op.name + '.'), false; }
+  if (op.op === 'remove') { const b = C.bones[op.name]; if (!b || !b.parent.isBone) return rigSay('The first bone holds all the others and cannot be removed.'), false; if (usedByWalk(op.name)) return rigSay(op.name + ' is used by the walk, so it cannot be removed here. Write it in the note box and Claude will rework the walk without it.'), false;
+    const S = ensureSkin(); endGesture(); snapSkin(); endGesture(); for (const M of S) { const bi = M.o.skeleton.bones.indexOf(b), pi = M.o.skeleton.bones.indexOf(b.parent); if (bi < 0 || pi < 0) continue; let ch = false; for (let i = 0; i < M.nW * 4; i++) if (M.wi[i] === bi) { M.wi[i] = pi; ch = true; } if (ch) { flush(M); M.dirty = true; } } }
+  if (op.op === 'parent') { const b = C.bones[op.name], to = C.bones[op.to]; if (!b || !to || !names.includes(op.to) || op.to === op.name) return rigSay('Pick another bone to hang it on.'), false; if (b.parent === to) return rigSay(op.name + ' already hangs on ' + op.to + '.'), false; let x = to; while (x) { if (x === b) return rigSay(op.to + ' hangs below ' + op.name + ', so that would make a loop.'), false; x = x.parent; } }
+  endGesture(); snap(); endGesture(); ed().rig.push(op); if (op.op === 'remove') { delete ed().bones[op.name]; delete ed().pose[op.name]; }
+  // a re-hung bone keeps the place it is shown at: a posed old or new parent would otherwise carry it off
+  const was = op.op === 'parent' ? C.bones[op.name].getWorldPosition(new THREE.Vector3()) : null;
+  await rebuild(); if (was && C.bones[op.name]) { scene.updateMatrixWorld(true); const bb = C.bones[op.name], K0 = KK(), d = was.sub(bb.getWorldPosition(new THREE.Vector3()));
+    if (d.length() > 1e-6) { if (K0.unQ && K0.unQ.has(bb)) d.applyQuaternion(bb.parent.getWorldQuaternion(new THREE.Quaternion()).invert()).applyQuaternion(K0.unQ.get(bb)); const B = ed().bones; for (const nm of [op.name, ...descend(bb)]) { const m = B[nm] || [0, 0, 0]; B[nm] = [m[0] + d.x, m[1] + d.y, m[2] + d.z].map(r5); } applyJoints(true); } }
+  if (op.op === 'add') selBone(op.name); if (op.op === 'remove') ed().moved = false; drawAll(); save(); return true;
+}
+function homeEnt() { const p = C.ent.position; cam.position.x -= p.x; cam.position.z -= p.z; ctl.target.x -= p.x; ctl.target.z -= p.z; p.set(0, 0, 0); C.ent.rotation.set(0, 0, 0); C.prev = null; walkV = 0; }
+function setHold(k) { sHold = k; sT = 0; sPlay = false; C.stopClip(); homeEnt(); if (sHold && KK().stale) { applyJoints(); refreshLook(); } if (sHold && pressed('#bend')) $('#bend').setAttribute('aria-pressed', false); drawAll(); }
+function selBone(n) { part = n; if (mode === 'skin') recolor(); drawAll(); }
+function setTool(t) { tool = t; for (const b of $('#tools').children) b.setAttribute('aria-pressed', b.dataset.t === t); ring.visible = false; }
+
+// ---- events ----
+for (const [kind, pre, scale] of [['rot', 'r', 1], ['pos', 'p', 0.001]]) 'xyz'.split('').forEach((a, i) => {
+  const r = $('#' + pre + a), n = $('#' + pre + a + 'n');
+  r.oninput = () => { n.value = r.value; setVal(kind, i, +r.value * scale); }; r.onchange = endGesture;
+  n.onchange = () => { if (n.value === '' || !isFinite(+n.value)) return drawSliders(); r.value = n.value; setVal(kind, i, +n.value * scale); endGesture(); };
+});
+'xyz'.split('').forEach((a, i) => {
+  const r = $('#j' + a), n = $('#j' + a + 'n');
+  const set = (v) => { snap(); if (how === 'pose') { const ps = poseOf(part), pp = ps.p.slice(); pp[i] = v / 1000; return setPose(part, ps.r, pp); } const d = [0, 0, 0]; d[i] = v / 1000 - ((ed().bones[part] || [0, 0, 0])[i]); moveJoint(part, d[0], d[1], d[2]); };
+  r.oninput = () => { n.value = r.value; set(+r.value); }; r.onchange = endGesture; n.onchange = () => { if (n.value === '' || !isFinite(+n.value)) return drawJoint(); r.value = n.value; set(+n.value); endGesture(); };
+});
+'xyz'.split('').forEach((a, i) => {
+  const r = $('#t' + a), n = $('#t' + a + 'n'), set = (v) => { snap(); const ps = poseOf(part), rr = ps.r.slice(); rr[i] = v; setPose(part, rr, ps.p); };
+  r.oninput = () => { n.value = r.value; set(+r.value); }; r.onchange = endGesture; n.onchange = () => { if (n.value === '' || !isFinite(+n.value)) return drawJoint(); r.value = n.value; set(+n.value); endGesture(); };
+});
+for (const b of $('#how').children) b.onclick = () => { how = b.dataset.h; for (const x of $('#how').children) x.setAttribute('aria-pressed', x === b); refreshLook(); drawAll(); };
+for (const b of $('#looks').children) b.onclick = () => { look = lookSel = b.dataset.l; for (const x of $('#looks').children) x.setAttribute('aria-pressed', x === b); refreshLook(); drawAll(); };
+$('#jreset').onclick = () => { endGesture(); snap(); const T = how === 'pose' ? ed().pose : ed().bones; delete T[part]; const m = pressed('#mirror') && mirrorOf(part); if (m) delete T[m]; endGesture(); if (how !== 'pose') ed().moved = true; applyJoints(true); drawAll(); save(); };
+$('#jresetAll').onclick = () => { endGesture(); snap(); ed().bones = {}; ed().pose = {}; endGesture(); ed().moved = true; applyJoints(true); drawAll(); save(); };
+$('#note').oninput = () => { ed().note = $('#note').value; save(); };
+$('#bone').onchange = () => selBone($('#bone').value); $('#bone2').onchange = () => selBone($('#bone2').value); $('#bone3').onchange = () => selBone($('#bone3').value);
+$('#clip').onchange = () => { clipName = $('#clip').value; tNow = 0; playing = false; C.stopClip(); drawAll(); };
+$('#play').onclick = () => { const c = clip(); playing = !playing; if (playing) { if (tNow >= c.dur - 0.02 || c.ragdoll) tNow = 0; C.stopClip(); C.play(clipName); C.clipT = tNow; gap = 0; } else if (c.ragdoll) { C.stopClip(); tNow = 0; } drawAll(); };
+const tog = (id, fn) => { $(id).onclick = () => { const on = $(id).getAttribute('aria-pressed') !== 'true'; $(id).setAttribute('aria-pressed', on); fn && fn(on); }; };
+tog('#rep'); tog('#slow'); tog('#walk', (on) => { if (!on) { C.ent.position.set(0, 0, 0); C.prev = null; } });
+tog('#mirror', drawSel); tog('#limb'); tog('#ghost', refreshLook); tog('#bend', () => { bendT = 0; }); tog('#pmirror');
+$('#vFront').onclick = () => view([0, 0.05, 1]); $('#vSide').onclick = () => view([1, 0.05, 0]); $('#vTop').onclick = () => view([0, 1, 0.02]);
+for (const b of $('#tools').children) b.onclick = () => setTool(b.dataset.t);
+$('#bsize').oninput = $('#bstr').oninput = drawAll;
+$('#sclip').onchange = () => setHold($('#sclip').value); $('#splay').onclick = () => { sPlay = !sPlay; drawAll(); }; $('#stime').oninput = () => { const hc = D().clips[sHold]; if (hc) { sPlay = false; sT = +$('#stime').value * hc.dur; drawAll(); } };
+$('#reskin').onclick = reskinAll; $('#skinBack').onclick = skinBack; $('#sClear').onclick = clearMarks;
+$('#sMove').onclick = () => spot('move'); $('#sSmooth').onclick = () => spot('smooth'); $('#sRedo').onclick = () => spot('redo'); $('#sPiece').onclick = () => spot('piece');
+$('#asCame').onclick = () => showOrig(!origOn);
+function addBone(name, parent, pickRole) { if (!C || origOn || !C.bones[parent] || !C.bones[parent].isBone || !boneNames().includes(parent)) return Promise.resolve(false); const role = !pickRole || pickRole === 'auto' ? autoRole(parent) : pickRole, w = newBoneAt(parent, role); return rigOp({ op: 'add', name, parent, role, at: w.toArray().map((x) => Math.round(x * 1e5) / 1e5) }).then((ok) => { if (ok) rigSay('Added ' + name + '. ' + jobOf(name) + ' Drag it into place, then give it skin in step 2.'); return ok; }); }
+$('#addBone').onclick = () => { addBone($('#newName').value.trim(), part, $('#newRole').value).then((ok) => { if (ok) $('#newName').value = ''; }); };
+$('#setRole').onclick = () => { const n = part, v = $('#newRole').value, role = v === 'auto' ? autoRole(bname(C.bones[n].parent)) : v; rigOp({ op: 'role', name: n, role }).then((ok) => { if (ok) rigSay(n + ': ' + jobOf(n)); }); };
+$('#autoRig').onclick = () => autoRig();
+$('#addGlb').onclick = () => $('#glbFile').click();
+$('#glbFile').onchange = () => { const f = $('#glbFile').files[0]; $('#glbFile').value = ''; addGlb(f); };
+{ const st = $('#stage'); let depth = 0; const isFile = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  addEventListener('dragenter', (e) => { if (!isFile(e)) return; e.preventDefault(); depth++; st.classList.add('drop'); });
+  addEventListener('dragover', (e) => { if (isFile(e)) e.preventDefault(); });
+  addEventListener('dragleave', (e) => { if (!isFile(e)) return; if (--depth <= 0) { depth = 0; st.classList.remove('drop'); } });
+  addEventListener('drop', (e) => { if (!isFile(e)) return; e.preventDefault(); depth = 0; st.classList.remove('drop'); addGlb(e.dataTransfer.files[0]); }); }
+$('#saveGlb').onclick = () => saveGlb();
+{ let armed = 0; $('#removeModel').onclick = () => { const b = $('#removeModel'); if (Date.now() - armed < 5000) { armed = 0; b.textContent = 'Remove this model'; removeModel(); } else { armed = Date.now(); b.textContent = 'Press again to remove it and its edits'; setTimeout(() => { if (armed && Date.now() - armed >= 5000) { armed = 0; b.textContent = 'Remove this model'; } }, 5100); } }; }
+$('#delBone').onclick = () => { const n = part; rigOp({ op: 'remove', name: n }).then((ok) => { if (ok) rigSay('Removed ' + n + '. Its skin now moves with the bone it hung on.'); }); };
+$('#setPar').onclick = () => { const n = part, to = $('#newPar').value; rigOp({ op: 'parent', name: n, to }).then((ok) => { if (ok) rigSay(n + ' now hangs on ' + to + '.'); }); };
+$('#toSkin').onclick = () => setMode('skin'); $('#toAnim').onclick = () => setMode('anim');
+$('#kCopy').onclick = copyPose; $('#kPaste').onclick = () => pastePose(false); $('#kPasteM').onclick = () => pastePose(true); $('#kLoop').onclick = loopPose;
+$('#delKey').onclick = delKey; $('#undo').onclick = $('#undo2').onclick = $('#undo3').onclick = () => { endGesture(); doUndo(); };
+$('#ease').onchange = () => { const c = clip(); endGesture(); snap(); for (const kind of ['rot', 'pos']) { const tr = c.tracks[trackKey(part, kind)], i = findKey(tr, tNow); if (i >= 0) { tr[i].length = 2; if ($('#ease').value) tr[i][2] = $('#ease').value; } } endGesture(); ed().dirty[clipName] = true; save(); };
+$('#dur').onchange = () => { const c = clip(), v = Math.max(0.1, Math.min(20, +$('#dur').value || c.dur)), k = v / c.dur; if (k === 1) return; endGesture(); snap(); for (const tr of Object.values(c.tracks)) for (const key of tr) key[0] = Math.round(key[0] * k * 1000) / 1000; c.dur = v; tNow *= k; endGesture(); ed().dirty[clipName] = true; drawAll(); save(); };
+$('#newClip').onclick = () => { const d = D(); let n = 1; while (d.clips['new' + n]) n++; endGesture(); snap(); d.clips['new' + n] = { dur: 1, tracks: {} }; (d.actions = d.actions || []).push(['new' + n, 'New action ' + n]); clipName = 'new' + n; tNow = 0.5; endGesture(); ed().dirty[clipName] = true; fillSelects(); drawAll(); save(); };
+$('#resetClip').onclick = () => { const d = D(), o = ORIG.creatures[cur].clips[clipName]; endGesture(); snap(); if (o) d.clips[clipName] = clone(o); else if (Object.keys(d.clips).length > 1) { delete d.clips[clipName]; d.actions = d.actions.filter((a) => a[0] !== clipName); delete ed().dirty[clipName]; clipName = Object.keys(d.clips)[0]; } else d.clips[clipName] = { dur: 1, tracks: {} }; if (o) delete ed().dirty[clipName]; endGesture(); tNow = 0; C.stopClip(); fillSelects(); drawAll(); save(true); };
+function setMode(m) {
+  if (!C) { mode = m; return; }
+  if (origOn) showOrig(false);
+  if (C.ent.position.lengthSq() > 0) homeEnt();
+  if ((m === 'anim' || (m === 'skin' && sHold)) && KK().stale) applyJoints();
+  mode = m; $('#time').hidden = m !== 'anim'; $('#app').classList.toggle('noTime', m !== 'anim'); $('#legend').hidden = m !== 'bone';
+  for (const [id, k] of [['#mBone', 'bone'], ['#mSkin', 'skin'], ['#mAnim', 'anim']]) $(id).setAttribute('aria-selected', m === k);
+  $('#pAnim').hidden = m !== 'anim'; $('#pBone').hidden = m !== 'bone'; $('#pSkin').hidden = m !== 'skin';
+  if (m !== 'anim') { playing = false; C.stopClip(); C.prev = null; holdRest(); if (part === '$body' || !C.bones[part] || !C.bones[part].isBone) part = boneNames()[0]; }
+  ctl.enabled = true; ring.visible = false; stroke = null; refreshLook(); drawAll();
+}
+$('#mAnim').onclick = () => setMode('anim'); $('#mBone').onclick = () => setMode('bone'); $('#mSkin').onclick = () => setMode('skin');
+addEventListener('keydown', (e) => {
+  if (!C || busy) return;
+  const typing = /TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName);
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !/TEXTAREA|INPUT/.test(document.activeElement.tagName)) { e.preventDefault(); endGesture(); doUndo(); }
+  else if (mode === 'bone' && C && !typing && e.key.startsWith('Arrow')) { e.preventDefault(); const s = C.size * (e.shiftKey ? 0.01 : 0.002), r = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), u = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1), d = e.key === 'ArrowLeft' ? r.multiplyScalar(-s) : e.key === 'ArrowRight' ? r.multiplyScalar(s) : e.key === 'ArrowUp' ? u.multiplyScalar(s) : u.multiplyScalar(-s); snap(); nudge(part, d.x, d.y, d.z); clearTimeout(nudgeT); nudgeT = setTimeout(endGesture, 700); }
+});
+let nudgeT = null;
+// the pointer on the model: tap a dot to pick that bone; in Bones drag a dot to move the joint; in Skin the chosen tool works
+const v = new THREE.Vector3(); let downAt = null;
+function dotNear(e) { const r = renderer.domElement.getBoundingClientRect(); let best = e.pointerType === 'touch' ? 34 : 24, hit = null; for (const n of boneNames()) { C.bones[n].getWorldPosition(v).project(cam); const d = Math.hypot((v.x * 0.5 + 0.5) * r.width + r.left - e.clientX, (-v.y * 0.5 + 0.5) * r.height + r.top - e.clientY); if (v.z < 1 && d < best) { best = d; hit = n; } } return hit; }
+function strokeMove(e) {
+  if (!stroke) return;
+  if (stroke.type === 'joint') {
+    if (!stroke.moved && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 5) return; if (!stroke.moved) { endGesture(); snap(); stroke.moved = true; }
+    setRay(e); const pt = ray.ray.intersectPlane(stroke.plane, new THREE.Vector3()); if (!pt) return; pt.sub(stroke.off); const now = C.bones[stroke.name].getWorldPosition(new THREE.Vector3()); nudge(stroke.name, pt.x - now.x, pt.y - now.y, pt.z - now.z);
+  } else if (stroke.type === 'turn') {
+    const a = ringAngle(e, stroke); if (a === null) return; let da = a - stroke.last; da -= Math.round(da / (2 * Math.PI)) * 2 * Math.PI; stroke.last = a; stroke.acc += da;
+    if (!stroke.moved && Math.abs(stroke.acc) < 0.01) return; if (!stroke.moved) { endGesture(); snap(); stroke.moved = true; } turnTo(stroke.axis, stroke.v0 + (stroke.acc * 180) / Math.PI);
+  } else { const ok = paintAt(e); if (ok && !(stroke.type === 'mark' && look === 'tri')) showRing(hitAt(e)); }
+}
+// a second finger takes the stroke back and turns the view instead
+const touches = new Map(); let two = null;
+function cancelStroke() { removeEventListener('pointermove', strokeMove); removeEventListener('pointerup', strokeEnd); removeEventListener('pointercancel', strokeEnd); const s = stroke, had = gesture; stroke = null; ring.visible = false; endGesture(); if (s && had && (s.moved || ['add', 'sub', 'smooth'].includes(s.type))) doUndo(); }
+addEventListener('pointermove', (e) => {
+  if (!touches.has(e.pointerId)) return; touches.set(e.pointerId, [e.clientX, e.clientY]); if (!two || touches.size !== 2) return;
+  const [a, b] = [...touches.values()], cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2, dist = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
+  if (two.dist) { const h = renderer.domElement.clientHeight, off = cam.position.clone().sub(ctl.target), sp = new THREE.Spherical().setFromVector3(off); sp.theta -= ((cx - two.cx) * 2 * Math.PI) / h; sp.phi = Math.max(0.05, Math.min(ctl.maxPolarAngle, sp.phi - ((cy - two.cy) * Math.PI) / h)); sp.radius = Math.max(ctl.minDistance, Math.min(ctl.maxDistance, (sp.radius * two.dist) / dist)); cam.position.copy(ctl.target).add(off.setFromSpherical(sp)); cam.lookAt(ctl.target); }
+  two = { cx, cy, dist };
+});
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, (e) => { if (!touches.delete(e.pointerId)) return; if (two) { two = { }; if (!touches.size) { two = null; ctl.enabled = true; } } });
+function strokeEnd() {
+  removeEventListener('pointermove', strokeMove); removeEventListener('pointerup', strokeEnd); removeEventListener('pointercancel', strokeEnd);
+  const s = stroke; stroke = null; ctl.enabled = true; if (!s) return; endGesture();
+  if (s.type === 'joint' || s.type === 'turn') { if (s.moved) save(); drawAll(); } else { if (s.type !== 'mark') saveSkin(); drawAll(); }
+}
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  downAt = [e.clientX, e.clientY, performance.now()]; if (!C) return;
+  if (e.pointerType === 'touch') { touches.set(e.pointerId, [e.clientX, e.clientY]); if (touches.size === 2 && stroke) { cancelStroke(); two = {}; ctl.enabled = false; return; } }
+  if (e.button !== 0 || !e.isPrimary || two || origOn) return;
+  let gh = null; if (gizOn()) { placeGiz(); setRay(e); gh = ray.intersectObjects(gHit, false)[0]; }
+  if (gh && !(mode === 'bone' && dotNear(e) && dotNear(e) !== part)) { const a = gh.object.userData.a, q = C.ent.quaternion, s = { type: 'turn', axis: a, c: giz.position.clone(), u: AX[(a + 1) % 3].clone().applyQuaternion(q), w: AX[(a + 2) % 3].clone().applyQuaternion(q), acc: 0, moved: false, v0: turnNow()[a] }; s.plane = new THREE.Plane().setFromNormalAndCoplanarPoint(AX[a].clone().applyQuaternion(q), s.c); s.last = ringAngle(e, s); if (s.last === null) return; stroke = s; }
+  else if (mode === 'bone') { const n = dotNear(e); if (!n) return; selBone(n); const jp = C.bones[n].getWorldPosition(new THREE.Vector3()); setRay(e); const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(cam.getWorldDirection(new THREE.Vector3()), jp), p0 = ray.ray.intersectPlane(plane, new THREE.Vector3()); if (!p0) return; stroke = { type: 'joint', name: n, plane, off: p0.sub(jp), moved: false }; }
+  else if (mode === 'skin' && tool !== 'view') {
+    const h = hitAt(e); if (!h) return;
+    if (tool === 'pick') { selBone(bname(h.M.o.skeleton.bones[domBone(h.M, h.seeds[0])])); ctl.enabled = false; stroke = { type: 'none' }; }
+    else if (tool === 'piece') { markPiece(h); ctl.enabled = false; stroke = { type: 'none' }; }
+    else { endGesture(); if (tool !== 'mark') snapSkin(); stroke = { type: tool, last: null }; paintAt(e); }
+  } else return;
+  ctl.enabled = false; if (stroke.type === 'none') { stroke = null; addEventListener('pointerup', () => { ctl.enabled = true; }, { once: true }); return; }
+  addEventListener('pointermove', strokeMove); addEventListener('pointerup', strokeEnd); addEventListener('pointercancel', strokeEnd);
+}, { capture: true });
+renderer.domElement.addEventListener('pointermove', (e) => { if (mode === 'skin' && !stroke && e.pointerType === 'mouse') hoverEv = e; });
+renderer.domElement.addEventListener('pointerleave', () => { hoverEv = null; if (!stroke) ring.visible = false; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!C || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 8 || performance.now() - downAt[2] > 500) return;
+  if (mode === 'bone' || (mode === 'skin' && tool !== 'view')) return;
+  const hit = dotNear(e); if (hit) selBone(hit);
+});
+
+// ---- frame ----
+const cMoved = new THREE.Color(0x7fe0a8), cPut = new THREE.Color(0x7db8ff), qB = new THREE.Quaternion(), eB = new THREE.Euler();
+function drawDots() {
+  const d = D(), names = boneNames(), arr = new Float32Array(names.length * 3), col = new Float32Array(names.length * 3), B = ed().bones;
+  names.forEach((n, i) => { C.bones[n].getWorldPosition(v); arr[i * 3] = v.x; arr[i * 3 + 1] = v.y; arr[i * 3 + 2] = v.z; (mode === 'bone' && (B[n] || ed().pose[n]) ? cMoved : cPut).toArray(col, i * 3); });
+  dotGeo.setAttribute('position', new THREE.BufferAttribute(arr, 3)); dotGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const sb = C.bones[part === '$body' ? d.body : part]; pickDot.visible = !!sb; if (sb) { sb.getWorldPosition(v); pickGeo.attributes.position.setXYZ(0, v.x, v.y, v.z); pickGeo.attributes.position.needsUpdate = true; }
+  { const O = d.org || [0, 0, 0]; key.target.position.copy(C.ent.position).add(v.set(O[0], O[1], O[2])); key.position.copy(key.target.position).add(v.set(3, 5, 4).multiplyScalar(d.cam[0] * 0.5)); }
+}
+function step(dt) {
+  if (!C) return; const c = clip(), d = D(), sp = $('#slow').getAttribute('aria-pressed') === 'true' ? 0.25 : 1;
+  frameNo++;
+  if (mode === 'skin' && sHold && !KK().stale) { // the body is held in an action, or walks, while its skin is worked on
+    const hc = sHold === '$walk' ? null : d.clips[sHold];
+    if (!hc) { walkV += (d.speed * 0.8 - walkV) * Math.min(1, dt * 4); const dx = Math.sin(C.ent.rotation.y) * walkV * dt, dz = Math.cos(C.ent.rotation.y) * walkV * dt; C.ent.rotation.y += dt * 0.25; C.ent.position.x += dx; C.ent.position.z += dz; ctl.target.x += dx; ctl.target.z += dz; cam.position.x += dx; cam.position.z += dz; if (C.clip) C.stopClip(); }
+    else { if (sPlay) { sT += dt; if (sT > hc.dur + 0.4) sT = 0; $('#stimeN').textContent = Math.min(sT, hc.dur).toFixed(2) + ' s'; if (document.activeElement !== $('#stime')) $('#stime').value = Math.min(sT, hc.dur) / hc.dur; } C.rag = null; C.clip = hc; C.clipName = sHold; C.clipHold = !!hc.hold; C.clipDone = false; C.hold = null; C.clipT = Math.min(sT, hc.dur - 0.002) - dt; }
+    C.update(dt); C.ent.updateMatrixWorld(true); drawDots();
+    if (hoverEv) { const e = hoverEv; hoverEv = null; showRing(['add', 'sub', 'smooth', 'mark'].includes(tool) && !(tool === 'mark' && look === 'tri') ? hitAt(e) : null); }
+    return;
+  }
+  if (mode !== 'anim') { // the body stands still in its resting pose while joints and skin are worked on
+    holdRest(); const b = C.bones[part];
+    if (mode === 'skin' && pressed('#bend') && b && b.isBone) { bendT += dt; b.quaternion.multiply(qB.setFromEuler(eB.set(Math.sin(bendT * 2.2) * 0.6, 0, Math.sin(bendT * 1.4 + 1) * 0.35))); }
+    C.ent.updateMatrixWorld(true); drawDots();
+    if (hoverEv && mode === 'skin') { const e = hoverEv; hoverEv = null; showRing(['add', 'sub', 'smooth', 'mark'].includes(tool) && !(tool === 'mark' && look === 'tri') ? hitAt(e) : null); }
+    return;
+  }
+  dt *= sp;
+  const walk = $('#walk').getAttribute('aria-pressed') === 'true' && !(C.clip && C.clip.ragdoll);
+  walkV += ((walk ? d.speed * 0.8 : 0) - walkV) * Math.min(1, dt * 4);
+  if (walk) { C.ent.rotation.y += dt * 0.25; C.ent.position.x += Math.sin(C.ent.rotation.y) * walkV * dt; C.ent.position.z += Math.cos(C.ent.rotation.y) * walkV * dt; }
+  if (c && !c.ragdoll) {
+    if (playing) { tNow = Math.min(c.dur, C.clip === c ? C.clipT + dt : tNow + dt); if (tNow >= c.dur - 1e-4) { gap += dt; if (gap > 0.5) { if ($('#rep').getAttribute('aria-pressed') === 'true') { tNow = 0; gap = 0; C.stopClip(); C.play(clipName); } else { playing = false; drawAll(); } } } }
+    else { C.rag = null; C.clip = c; C.clipName = clipName; C.clipHold = !!c.hold; C.clipDone = false; C.hold = null; C.clipT = Math.min(tNow, c.dur - 0.002) - dt; }
+  } else if (c && c.ragdoll && playing) { tNow += dt; if (tNow > 4 && $('#rep').getAttribute('aria-pressed') === 'true') { tNow = 0; C.stopClip(); C.play(clipName); } }
+  C.update(dt); drawDots();
+  if (walk) { ctl.target.x += Math.sin(C.ent.rotation.y) * walkV * dt; ctl.target.z += Math.cos(C.ent.rotation.y) * walkV * dt; cam.position.x += Math.sin(C.ent.rotation.y) * walkV * dt; cam.position.z += Math.cos(C.ent.rotation.y) * walkV * dt; }
+  if (playing) placeHead();
+}
+function frame() {
+  const w = $('#stage').clientWidth, h = $('#stage').clientHeight;
+  if (renderer.domElement.width !== Math.round(w * renderer.getPixelRatio()) || renderer.domElement.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); placeHead(); }
+  ctl.update(); placeGiz(); renderer.render(scene, cam);
+}
+let tPrev = performance.now();
+function loop(now) { const dt = Math.min(0.05, (now - tPrev) / 1000); tPrev = now; if (!manual) { step(dt); frame(); } requestAnimationFrame(loop); }
+
+// ---- saving: one record per creature holding only what was changed; changed skin goes in its own records ----
+let db = null, saveT = null, skinT = null;
+const record = (id) => { const i = DATA.creatures.findIndex((c) => c.id === id), d = DATA.creatures[i], e = EDIT[id] || { dirty: {}, bones: {}, pose: {}, note: '' }, clips = {}; for (const k in e.dirty) if (d.clips[k]) clips[k] = d.clips[k]; return { clips: JSON.stringify(clips), actions: JSON.stringify((d.actions || []).filter((a) => clips[a[0]] && !ORIG.creatures[i].clips[a[0]])), bones: JSON.stringify(e.bones), pose: JSON.stringify(e.pose || {}), rig: JSON.stringify(e.rig || []), note: e.note || '', at: Date.now() }; };
+const said = (t) => { $('#saved').textContent = t; };
+function save(now) {
+  const id = D().id; clearTimeout(saveT); drawSliders();
+  if (!db) { said(savedText()); return; }
+  said('Saving…');
+  saveT = setTimeout(() => { saveT = null; db.collection('edits').doc(id).set(record(id)).then(() => said(savedText()), (e) => said('Could not save: ' + ((e && e.message) || 'error'))); }, now ? 0 : 600);
+}
+const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function pipe(u8, T) { const r = new Response(new Blob([u8]).stream().pipeThrough(new T('gzip'))); return new Uint8Array(await r.arrayBuffer()); }
+// a skin as text: for every point of the file, in the file's own order, four bone numbers and four shares out of 255
+async function packSkin(M) {
+  const nb = M.o.skeleton.bones.length, iw = nb > 256 ? 2 : 1, st = 4 * iw + 4, raw = new Uint8Array(M.n * st); // a skeleton of more than 256 bones needs two bytes for each bone number
+  for (let i = 0; i < M.n; i++) { const o = M.rep[i] * 4; let top = 0, sum = 0; for (let k = 0; k < 4; k++) { const bi = M.wi[o + k]; if (iw === 1) raw[i * st + k] = bi; else { raw[i * st + k * 2] = bi & 255; raw[i * st + k * 2 + 1] = bi >> 8; } const q = Math.round(M.ww[o + k] * 255); raw[i * st + 4 * iw + k] = q; sum += q; if (M.ww[o + k] > M.ww[o + top]) top = k; } raw[i * st + 4 * iw + top] += 255 - sum; }
+  const gz = typeof CompressionStream === 'function', txt = b64(gz ? await pipe(raw, CompressionStream) : raw), parts = []; for (let i = 0; i < txt.length; i += 150000) parts.push(txt.slice(i, i + 150000));
+  return { n: M.n, iw, enc: gz ? 'gzip' : 'raw', bones: JSON.stringify(M.o.skeleton.bones.map(bname)), parts };
+}
+function saveSkin(now) {
+  const K = KK(); clearTimeout(skinT); drawSliders(); if (!db) said(savedText()); else said('Saving…');
+  skinT = setTimeout(() => { skinT = null; storeSkin(K); }, now ? 0 : 1200);
+}
+async function storeSkin(K) {
+  if (!K || !K.skin) return; const at = Date.now();
+  try { for (let mi = 0; mi < K.skin.length; mi++) { const M = K.skin[mi]; if (!M.dirty) continue; M.dirty = false; const p = M.asCame ? { n: M.n, enc: 'none', bones: '[]', parts: [] } : await packSkin(M); M.asCame = false; K.packed[mi] = p;
+      for (let c = 0; c < Math.max(1, p.parts.length); c++) { const doc = { id: K.id, mesh: mi, part: c, of: p.parts.length, n: p.n, iw: p.iw || 1, enc: p.enc, bones: c ? '' : p.bones, gz: p.parts[c] || '', at }; (SKINDOC[K.id] = SKINDOC[K.id] || {})[mi + '_' + c] = doc; if (db) await db.collection('skin').doc(K.id + '_m' + mi + '_' + c).set(doc); } }
+    if (db) said(savedText()); } catch (e) { said('Could not save the skin: ' + ((e && e.message) || 'error')); }
+}
+// skin saved earlier goes straight onto the model when it loads
+async function loadSkin(K) {
+  const docs = SKINDOC[K.id]; if (!docs) return;
+  for (let mi = 0; mi < K.base.skins.length; mi++) {
+    const d0 = docs[mi + '_0']; if (!d0 || !d0.of) continue; const o = K.base.skins[mi].o, si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight; if (d0.n !== si.count) continue;
+    try { let txt = ''; for (let c = 0; c < d0.of; c++) { const dc = docs[mi + '_' + c]; if (!dc || dc.at !== d0.at) throw new Error('part missing'); txt += dc.gz; }
+      const raw = d0.enc === 'gzip' ? await pipe(unb64(txt), DecompressionStream) : unb64(txt), iw = d0.iw === 2 ? 2 : 1, st = 4 * iw + 4; if (raw.length !== d0.n * st) throw new Error('size');
+      const names = JSON.parse(d0.bones), mine = o.skeleton.bones.map(bname), map = names.map((n) => mine.indexOf(n));
+      for (let i = 0; i < d0.n; i++) { const a = [], w = []; let s = 0; for (let k = 0; k < 4; k++) { const b = map[iw === 1 ? raw[i * st + k] : raw[i * st + k * 2] | (raw[i * st + k * 2 + 1] << 8)], q = b >= 0 ? raw[i * st + 4 * iw + k] : 0; a.push(Math.max(0, b)); w.push(q); s += q; } if (!s) continue; si.setXYZW(i, a[0], a[1], a[2], a[3]); sw.setXYZW(i, w[0] / s, w[1] / s, w[2] / s, w[3] / s); }
+      si.needsUpdate = sw.needsUpdate = true; K.packed[mi] = { n: d0.n, iw, enc: d0.enc, bones: d0.bones, parts: Array.from({ length: d0.of }, (_, c) => docs[mi + '_' + c].gz) };
+    } catch (e) {}
+  }
+}
+// leaving the page must not lose the last half second of edits
+addEventListener('pagehide', () => { if (db && cur >= 0 && saveT) { clearTimeout(saveT); db.collection('edits').doc(D().id).set(record(D().id)); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && db && cur >= 0) { if (saveT) save(true); if (skinT) saveSkin(true); } });
+function load(id, r) {
+  const i = DATA.creatures.findIndex((c) => c.id === id); if (i < 0) return; const d = DATA.creatures[i], e = EDIT[id] || (EDIT[id] = { dirty: {}, bones: {}, note: '' });
+  try { const clips = JSON.parse(r.clips || '{}'); for (const k in clips) { d.clips[k] = clips[k]; e.dirty[k] = true; } for (const a of JSON.parse(r.actions || '[]')) if (!(d.actions || []).some((x) => x[0] === a[0])) (d.actions = d.actions || []).push(a); e.bones = JSON.parse(r.bones || '{}'); e.pose = JSON.parse(r.pose || '{}'); e.rig = JSON.parse(r.rig || '[]'); e.note = r.note || ''; } catch (err) {}
+}
+$('#copy').onclick = async () => { const all = {}; for (const c of DATA.creatures) if (EDIT[c.id] || (cache[c.id] && Object.keys(cache[c.id].packed).length)) { all[c.id] = record(c.id); if (cache[c.id]) all[c.id].skin = cache[c.id].packed; } const txt = JSON.stringify(all); try { await navigator.clipboard.writeText(txt); said('Copied. Paste it to Claude.'); } catch (e) { $('#note').value = txt; said('Could not copy by itself: the text is in the note box, select it and copy.'); } };
+
+DATA.creatures.forEach((d) => addTab(d));
+// earlier edits come back before the first model is shown (give up waiting after 4 s and start clean)
+const firstSnap = (name, each) => new Promise((res) => { let first = true; const t = setTimeout(res, 4000); try { db.collection(name).onSnapshot((snap) => { if (!first) return; first = false; clearTimeout(t); snap.docs.forEach((x) => { try { each(x.id || (x.ref && x.ref.id), x.data()); } catch (e) {} }); res(); }, () => { clearTimeout(t); res(); }); } catch (e) { clearTimeout(t); res(); } });
+const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]).catch(() => null);
+try { if (window.claude && window.claude.use) { db = await within(window.claude.use('db'), 6000); if (db) { inClaude = true; assets = await within(window.claude.use('assets'), 3000); downloads = await within(window.claude.use('downloads'), 3000); } } } catch (e) {}
+try { if (window.indexedDB) { browser = localDb(); if (!db) db = browser; } } catch (e) { browser = null; }
+if (db) {
+  await firstSnap('models', (id, r) => { if (r && typeof r.id === 'string' && /^U-[A-Za-z0-9-]{1,40}$/.test(r.id) && !DATA.creatures.some((c) => c.id === r.id)) newEntry(r); });
+  await Promise.all([firstSnap('edits', load), firstSnap('skin', (id, r) => { if (r && r.id) (SKINDOC[r.id] = SKINDOC[r.id] || {})[r.mesh + '_' + r.part] = r; }), firstSnap('exports', (id, r) => { if (r && typeof r.id === 'string' && DATA.creatures.some((c) => c.id === r.id)) EXPORTS[r.id] = { id: r.id, asset: okId(r.asset), file: String(r.file || '').slice(0, 90), size: +r.size || 0, actions: +r.actions || 0, at: +r.at || 0 }; })]);
+}
+window.__ed = { autoRig, readShape, info: () => ({ geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, prog: renderer.info.programs.length }), loader, rebuildC: () => { applyJoints(); return C; }, pick, addGlb, buildGlb, saveGlb, jobOf, removeModel, addBone, glbParts, EXPORTS, BYTES, get busy() { return busy; }, get db() { return db; }, get inClaude() { return inClaude; }, step: (dt, n = 1) => { for (let i = 0; i < n; i++) step(dt); frame(); }, manual: (on) => { manual = on; }, get C() { return C; }, get mode() { return mode; }, EDIT, DATA, record, setMode, seek, THREE, cache, cam, K: KK,
+  sel: selBone, clip: (n) => { clipName = n; tNow = 0; playing = false; C.stopClip(); drawAll(); }, moveJoint, setPose, showOrig, rigOp, rebuild, ctl, boneNames, mirrorOf, ensureSkin, setHold, copyPose, pastePose, loopPose, giz, get stroke() { return stroke; }, hitAt, domBone, reskinAll, skinBack, spot, setTool, getW, packSkin, undo: () => { endGesture(); doUndo(); }, endGesture, snap,
+  flushSaves: () => { if (saveT) save(true); if (skinT) saveSkin(true); } };
+if (DATA.creatures.length) await pick(0); else showEmpty();
+requestAnimationFrame(loop); window.__edReady = true;
+</script>
+</body>
+</html>
