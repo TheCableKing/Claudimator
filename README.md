@@ -140,4 +140,4 @@ npm test
 
 ## License
 
-Public domain ([The Unlicense](LICENSE)). Use it for anything, no credit needed.
+[MIT](LICENSE). Use it for anything, as long as the copyright and license notice stay with copies of it.
