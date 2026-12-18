@@ -8,10 +8,10 @@ const validator = require('gltf-validator');
 const ROOT = path.resolve(__dirname, '..');
 const THREE_DIR = process.env.THREE_DIR || path.join(ROOT, 'node_modules/three');
 const SAMPLES = [
-  // file, what the page should say it is, walking legs, wheels
+  // file, what the page should say it is, walking legs, wheels; wheelX: every point farther out to the side than this is wheel
   { file: 'fox.glb', kind: /four legs/, legs: 4, wheels: 0 },
   { file: 'six-legs.glb', kind: /six legs/, legs: 6, wheels: 0 },
-  { file: 'cart.glb', kind: /four wheels/, legs: 0, wheels: 4 },
+  { file: 'cart.glb', kind: /four wheels/, legs: 0, wheels: 4, wheelX: 0.405 },
 ];
 
 const fails = [];
@@ -109,14 +109,14 @@ async function validate(buf) {
 }
 
 // rig one bare model with the button, then read back everything the checks need
-const rigAndRead = () =>
+const rigAndRead = (wheelX) =>
   (async () => {
     const E = window.__ed, q = (s) => document.querySelector(s), d = E.DATA.creatures.at(-1);
     E.setMode('bone');
     const offered = !q('#autoRow').hidden;
     const ok = await E.autoRig();
     const msg = q('#rigMsg').textContent;
-    let badSum = 0, onRoot = 0, verts = 0;
+    let badSum = 0, onRoot = 0, verts = 0, wheelPts = 0, wheelLoose = 0;
     for (const M of E.ensureSkin())
       for (let v = 0; v < M.nW; v++) {
         let sum = 0, top = 0;
@@ -127,11 +127,16 @@ const rigAndRead = () =>
         verts++;
         if (!(Math.abs(sum - 1) < 1e-3)) badSum++;
         if (M.o.skeleton.bones[M.wi[v * 4 + top]].name === 'root') onRoot++;
+        if (wheelX && Math.abs(M.wp[v * 3]) > wheelX) {
+          wheelPts++;
+          if (!(/^wheel/.test(M.o.skeleton.bones[M.wi[v * 4 + top]].name) && M.ww[v * 4 + top] > 0.999)) wheelLoose++;
+        }
       }
     const bones = E.boneNames().length;
     const again = await E.autoRig();
     const cfg = E.C.cfg;
     const wheels = (cfg.wheels || []).map((w) => w.radius);
+    const axles = (cfg.wheels || []).map((w) => E.C.bones[w.bone].getWorldPosition(new E.THREE.Vector3()).y);
     E.setMode('anim');
     const from = E.C.ent.position.clone();
     if (!q('#walk').hidden) q('#walk').click();
@@ -144,7 +149,7 @@ const rigAndRead = () =>
     const out = E.buildGlb().bytes;
     let s = '';
     for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
-    return { offered, ok, msg, verts, badSum, onRoot, bones, again, wheels, legs: (d.legs || []).length, speed: d.speed, moved, nan, b64: btoa(s), size: E.C.size };
+    return { offered, ok, msg, verts, badSum, onRoot, bones, again, wheels, axles, wheelPts, wheelLoose, legs: (d.legs || []).length, speed: d.speed, moved, nan, b64: btoa(s), size: E.C.size };
   })();
 
 (async () => {
@@ -163,11 +168,15 @@ const rigAndRead = () =>
     for (const s of SAMPLES) {
       const tag = where + ', ' + s.file + ': ';
       await add(pg, path.join(ROOT, 'samples', s.file));
-      const r = await pg.evaluate(rigAndRead);
+      const r = await pg.evaluate(rigAndRead, s.wheelX || 0);
       need(r.offered && r.ok, tag + 'a bare model is offered "Rig it for me" and it works');
       need(s.kind.test(r.msg), tag + 'read as ' + ((r.msg.match(/for (.*?) and gave/) || [0, '?'])[1]) + ' (' + (r.bones - 1) + ' bones)');
       need(r.legs === s.legs, tag + s.legs + ' walking legs set up (' + r.legs + ')');
       need(r.wheels.length === s.wheels && r.wheels.every((x) => x > 0), tag + s.wheels + ' wheels, each with a radius (' + r.wheels.length + ')');
+      if (s.wheelX) {
+        need(r.wheelPts > 0 && r.wheelLoose === 0, tag + 'every point of every wheel turns with its wheel bone (' + r.wheelLoose + ' of ' + r.wheelPts + ' left behind)');
+        need(Math.max(...r.axles) - Math.min(...r.axles) < r.size * 0.004, tag + 'the wheel bones sit on the axles, all at one height');
+      }
       need(r.speed > 0 && r.moved > r.size * 0.05 && !r.nan, tag + 'it moves when told to walk (' + r.moved.toFixed(3) + ' in 1.5 s)');
       need(r.verts > 0 && !r.badSum && !r.onRoot, tag + 'every point of the skin follows a real bone and its weights add up to 1');
       need(r.again === false, tag + 'a second press is refused');
