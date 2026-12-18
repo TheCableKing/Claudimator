@@ -1,7 +1,7 @@
 {
   "name": "claudimator",
   "private": true,
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "description": "A bone, skin and keyframe editor for GLB models, in one HTML file",
   "scripts": {
     "build": "python3 build.py",
