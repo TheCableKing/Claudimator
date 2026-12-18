@@ -1,42 +1,143 @@
 # Claudimator
 
-A bone, skin and keyframe editor for GLB models that runs in the browser as one HTML file. Add a model, give it a
-skeleton (or let the editor make one), fix how the skin follows the bones, key its actions, and save it as a GLB
-with the animations inside.
+<p align="center">
+  <img src="docs/fox.gif" width="420" alt="A low-poly fox walking, with the bones the editor made for it shown as dots">
+  <img src="docs/cart.gif" width="420" alt="A cart rolling on four wheels that the editor found by itself">
+</p>
 
-## Use it
+A bone, skin and keyframe editor for GLB models. It is one HTML file that runs in a browser, on a computer or a
+phone. Give it a bare model and it comes back as a GLB with a skeleton, skin weights and animations inside.
 
-Open `index.html` from any web server (for example `python3 -m http.server`, then http://localhost:8000). It loads
-three.js 0.169 from jsDelivr, so it needs a network connection. Nothing is uploaded: outside Claude, your files and
-edits stay in the browser. It also runs as a Claude artifact, where files and edits are kept with the artifact.
+Both models above came in with no skeleton. One press of **Rig it for me** gave them bones and skin, and the
+walking and rolling were made from the bones, with no keyframes set by hand.
 
-1. **Bones**: press "Add your GLB". If the model has no skeleton, pick what it is (walks on legs and how many,
-   upright with arms, flies, floats, rolls, no limbs) or leave it on "work it out from the shape", then press
-   "Rig it for me". Drag any joint that sits wrong. Add, remove or re-hang bones and give them a job (foot, chain,
-   dangle, wheel, wing, floating body, waving link).
-2. **Skin**: see which bone each part follows, paint weights, fix tears, or work the skin out again for moved joints.
-3. **Animate**: pose bones on a timeline, with walking, rolling, wing beats and follow-through made for you from
-   the bones' jobs. "Save as a GLB file" writes the model with every action baked in.
+- **Rigs a bare model for you.** It reads the shape: legs in any number, wheels, wings, arms, tails, bodies with no
+  limbs.
+- **Movement without keyframes.** Feet plant and step, wheels turn at the right speed, wings beat, and tails and
+  dangling parts follow through.
+- **Fix what it got wrong.** Drag joints, paint skin weights, mark a torn spot and pick what is wrong with it.
+- **Key your own actions** on a timeline, on top of the made movement.
+- **Works with Claude.** Run it as a Claude artifact and Claude can read the models you add and the edits you make.
 
-## What "Rig it for me" reads
+## Try it
 
-Legs in any number (odd counts and a leg on the middle line included), wheels and balls, wings, arms, tails, bodies
-with no limbs, and upright two-legged bodies. It is a first try, not a finished rig. Known limits:
+1. Download this repository and start any web server in its folder, for example `python3 -m http.server`.
+2. Open http://localhost:8000 in a browser.
+3. Press **Add your GLB** and pick a file. Three are in [`samples/`](samples) if you have none at hand.
 
-- Whether something floats cannot be read from a mesh: choose "It floats".
-- Wheels hidden inside a body, legs that do not touch the floor, and wings folded against the body are missed:
-  choose the type by hand and the bones are placed for you to drag.
+The page loads three.js 0.169 from jsDelivr, so it needs a network connection. Used this way, nothing is uploaded:
+your files and edits stay in the browser.
+
+## The three steps
+
+### 1. Bones
+
+![The Bones step: a see-through fox with its joints shown as dots](docs/step-1-bones.png)
+
+If the model has no skeleton, press **Rig it for me**. Leave the type on "work it out from the shape", or say what
+it is: walks on legs (and how many), upright with arms, flies, floats, rolls, or has no limbs. Then drag any joint
+that sits wrong. Left and right move together.
+
+You can add, remove and re-hang bones, and give each one a job: foot, chain, dangle, wheel, wing, floating body,
+waving link. The jobs are what the made movement is built from.
+
+![Three models with the skeletons the editor made: a fox on four legs, a body on six legs, a cart on four wheels](docs/body-types.png)
+
+### 2. Skin
+
+![The Skin step: the fox colored by how much each part follows the chest bone](docs/step-2-skin.png)
+
+See which bone each part of the surface follows, as colors, as triangles, or on the normal model. Paint more or
+less weight, smooth it, or mark a bad spot or a whole piece and pick what is wrong with it. If you moved joints,
+one button works the skin out again for them. You can paint while the model is posed or walking, which is where
+tears show.
+
+### 3. Animate
+
+![The Animate step: the fox walking, with the timeline under it](docs/step-3-animate.png)
+
+Pick a part, drag the timeline to a moment, move a slider: a key is saved there. Copy a pose, paste it mirrored,
+make the end match the start for a loop. Turn on **While walking** to key an action on top of the made movement.
+
+**Save as a GLB file** writes the model with its skeleton, skin and every action baked in, the made walk included.
+The file opens in Blender, three.js, Godot, Unity and anything else that reads glTF.
+
+## Use it with Claude
+
+Claudimator can run as a Claude artifact. There, the models you add and every edit are kept with the artifact,
+and a Claude session can read them. So you can rig a model on your phone and then say "look at the fox I just
+rigged and tell me why the back legs slide".
+
+To set it up, paste this into Claude (the Claude app or Claude Code, anywhere Claude can make artifacts):
+
+```text
+Publish index.html from https://github.com/TheCableKing/Claudimator as an artifact, unchanged.
+Declare the capabilities db, assets and downloads for it. Then give me the link.
+```
+
+Open the link and work as usual. When you want Claude to look, ask in the same conversation, or give another
+session the artifact's link:
+
+```text
+Look at the models in my Claudimator artifact and tell me what you see.
+```
+
+What Claude finds there:
+
+| Where | What it holds |
+| --- | --- |
+| `models` | One record for each model you added: its name, file name, size, and the id of the stored file. |
+| `edits` | Your bone moves, added bones and their jobs, poses and keyframes, per model. |
+| `skin` | The skin weights you painted, per model. |
+| `exports` | The last GLB you saved for each model, with the animations inside. |
+| stored files | Each GLB, wrapped in JSON because artifact storage does not take `.glb`: `{"format":"glb-in-json-1","file":…,"bytes":…,"glb_base64":…}`. Decode `glb_base64` to get the file back. |
+
+Things to know:
+
+- A model up to 23 MB is stored. A larger model still works in the page, but Claude cannot read it.
+- The artifact is private to you until you share it.
+- Inside the Claude app, **Save as a GLB file** hands you a `.zip` with the GLB in it, because the app does not
+  let a page download a `.glb` directly.
+
+## What "Rig it for me" can and cannot read
+
+It is a first try that you then correct, not a finished rig.
+
+- Whether something floats cannot be read from its shape. Choose "It floats".
+- Wheels hidden inside a body, legs that do not touch the floor, and wings folded against the body are missed.
+  Choose the type by hand and the bones are placed for you to drag.
 - The model should face +Z with +Y up, as glTF has it.
+- Hard machines made of separate pieces get stiff skin, each piece following one bone. Soft bodies get blended
+  skin. If it guessed wrong, set "Skin" to soft or stiff before pressing.
 
-## Build
+## Build and check
 
-`index.html` is built from `src/`: `python3 build.py`.
+`index.html` is built from `src/`:
+
+```sh
+python3 build.py
+```
 
 - `src/template.html`: the page and the editor.
-- `src/proc.mjs`: the movement code (planted feet, wheels, wing beats, springs, ragdoll).
-- `src/shape.mjs`: reads a bare model's shape and proposes a skeleton. No drawing code: points in, joints out.
+- `src/shape.mjs`: reads a bare model's shape and proposes a skeleton. Points in, joints out, no drawing code.
+- `src/proc.mjs`: the movement (planted feet, wheels, wing beats, springs, ragdoll). It can be used on its own in
+  a three.js project to move a model the editor rigged.
 
-## State of the tests
+The checks open the page in a headless browser, rig each sample model, walk it, save it, validate the saved file
+and open it again, once as a plain page and once with Claude's storage stood in:
 
-The editor was developed against browser checks (round-trip saves, graphics memory, auto-rig per body type, a
-random-action run) that use models which are not in this repository, so the checks are not here yet.
+```sh
+npm install
+npx playwright install chromium
+npm test
+```
+
+## Samples and credits
+
+- `samples/fox.glb`: the mesh of the "Fox" model from the Khronos glTF Sample Assets, by PixelMannen (CC0), with
+  its skeleton removed and scaled to meters.
+- `samples/cart.glb`, `samples/six-legs.glb`: made by `samples/make.py`.
+
+## License
+
+Public domain ([The Unlicense](LICENSE)). Use it for anything, no credit needed.

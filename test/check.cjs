@@ -1,0 +1,227 @@
+// Browser checks on the public sample models in samples/.
+// Run: npm install && npx playwright install chromium && npm test
+// THREE_DIR (a folder holding three 0.169.0) and CHROMIUM (a browser binary) can be set to use copies you already have.
+const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path');
+const validator = require('gltf-validator');
+
+const ROOT = path.resolve(__dirname, '..');
+const THREE_DIR = process.env.THREE_DIR || path.join(ROOT, 'node_modules/three');
+const SAMPLES = [
+  // file, what the page should say it is, walking legs, wheels
+  { file: 'fox.glb', kind: /four legs/, legs: 4, wheels: 0 },
+  { file: 'six-legs.glb', kind: /six legs/, legs: 6, wheels: 0 },
+  { file: 'cart.glb', kind: /four wheels/, legs: 0, wheels: 4 },
+];
+
+const fails = [];
+const need = (ok, what) => {
+  console.log((ok ? 'ok   ' : 'FAIL ') + what);
+  if (!ok) fails.push(what);
+};
+
+function serve() {
+  const blobs = {};
+  const srv = http.createServer((q, r) => {
+    const u = decodeURIComponent(q.url.split('?')[0]);
+    if (u.startsWith('/_blob/')) {
+      const id = u.slice(7);
+      if (q.method === 'PUT') {
+        const ch = [];
+        q.on('data', (c) => ch.push(c));
+        q.on('end', () => ((blobs[id] = Buffer.concat(ch)), r.end('ok')));
+        return;
+      }
+      if (q.method === 'DELETE') return delete blobs[id], r.end('ok');
+      if (!blobs[id]) return (r.statusCode = 404), r.end();
+      r.setHeader('content-type', 'application/json');
+      return r.end(blobs[id]);
+    }
+    fs.readFile(path.join(ROOT, u === '/' ? 'index.html' : u), (e, b) => {
+      if (e) return (r.statusCode = 404), r.end();
+      r.setHeader('content-type', u.endsWith('.glb') ? 'model/gltf-binary' : 'text/html');
+      r.end(b);
+    });
+  });
+  return new Promise((res) => srv.listen(0, () => res({ srv, blobs, url: 'http://localhost:' + srv.address().port + '/' })));
+}
+
+// Stand-ins for the storage a Claude artifact gives the page: a database, an asset store that only takes JSON, downloads.
+function claudeStandIn() {
+  const store = (window.__store = {});
+  let n = 0;
+  const db = {
+    collection: (c) => ({
+      doc: (id) => ({
+        set: async (v) => void ((store[c] = store[c] || {})[id] = JSON.parse(JSON.stringify(v))),
+        delete: async () => void (store[c] && delete store[c][id]),
+      }),
+      onSnapshot: (cb) => {
+        setTimeout(() => cb({ docs: Object.entries(store[c] || {}).map(([id, v]) => ({ id, data: () => v })) }), 5);
+        return () => {};
+      },
+    }),
+  };
+  const assets = {
+    upload: async (f) => {
+      if (f.type !== 'application/json') throw Object.assign(new Error('unsupported_type: ' + f.type), { code: 'unsupported_type' });
+      const id = 'a' + n++;
+      await fetch('/_blob/' + id, { method: 'PUT', body: f });
+      (store.__assets = store.__assets || {})[id] = { name: f.name, size: f.size };
+      return { id, url: '/_blob/' + id };
+    },
+    delete: async (id) => {
+      await fetch('/_blob/' + id, { method: 'DELETE' });
+      if (store.__assets) delete store.__assets[id];
+    },
+    url: (id) => '/_blob/' + id,
+  };
+  const downloads = { save: async () => {} };
+  window.claude = { use: async (k) => ({ db, assets, downloads })[k] || null };
+}
+
+async function open(browser, url, inClaude) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 760 } });
+  const pg = await ctx.newPage();
+  pg.errs = [];
+  pg.on('pageerror', (e) => pg.errs.push(String(e.stack || e).slice(0, 300)));
+  pg.on('console', (m) => m.type() === 'error' && !/404/.test(m.text()) && pg.errs.push(m.text().slice(0, 300)));
+  if (inClaude) await pg.addInitScript(claudeStandIn);
+  await pg.route('https://cdn.jsdelivr.net/npm/three@0.169.0/**', (r) =>
+    r.fulfill({ path: path.join(THREE_DIR, r.request().url().split('three@0.169.0/')[1]), contentType: 'text/javascript' }),
+  );
+  await pg.goto(url);
+  await pg.waitForFunction(() => window.__edReady, null, { timeout: 90000 });
+  await pg.evaluate(() => window.__ed.manual(true)); // frames are drawn only when a check steps them
+  return pg;
+}
+
+async function add(pg, file) {
+  await pg.setInputFiles('#glbFile', file);
+  await pg.waitForFunction(() => !window.__ed.busy, null, { timeout: 120000 });
+  await pg.waitForTimeout(300);
+}
+
+const glbJson = (b) => JSON.parse(b.slice(20, 20 + b.readUInt32LE(12)).toString());
+async function validate(buf) {
+  const rep = await validator.validateBytes(new Uint8Array(buf), { maxIssues: 50 });
+  return { err: rep.issues.numErrors, first: (rep.issues.messages.find((m) => m.severity === 0) || {}).message };
+}
+
+// rig one bare model with the button, then read back everything the checks need
+const rigAndRead = () =>
+  (async () => {
+    const E = window.__ed, q = (s) => document.querySelector(s), d = E.DATA.creatures.at(-1);
+    E.setMode('bone');
+    const offered = !q('#autoRow').hidden;
+    const ok = await E.autoRig();
+    const msg = q('#rigMsg').textContent;
+    let badSum = 0, onRoot = 0, verts = 0;
+    for (const M of E.ensureSkin())
+      for (let v = 0; v < M.nW; v++) {
+        let sum = 0, top = 0;
+        for (let k = 0; k < 4; k++) {
+          sum += M.ww[v * 4 + k];
+          if (M.ww[v * 4 + k] > M.ww[v * 4 + top]) top = k;
+        }
+        verts++;
+        if (!(Math.abs(sum - 1) < 1e-3)) badSum++;
+        if (M.o.skeleton.bones[M.wi[v * 4 + top]].name === 'root') onRoot++;
+      }
+    const bones = E.boneNames().length;
+    const again = await E.autoRig();
+    const cfg = E.C.cfg;
+    const wheels = (cfg.wheels || []).map((w) => w.radius);
+    E.setMode('anim');
+    const from = E.C.ent.position.clone();
+    if (!q('#walk').hidden) q('#walk').click();
+    for (let i = 0; i < 90; i++) E.step(1 / 60, 1);
+    const moved = E.C.ent.position.distanceTo(from);
+    let nan = 0;
+    for (const n of E.boneNames()) if (!E.C.bones[n].matrixWorld.elements.every(Number.isFinite)) nan++;
+    if (!q('#walk').hidden) q('#walk').click();
+    E.setMode('bone');
+    const out = E.buildGlb().bytes;
+    let s = '';
+    for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
+    return { offered, ok, msg, verts, badSum, onRoot, bones, again, wheels, legs: (d.legs || []).length, speed: d.speed, moved, nan, b64: btoa(s), size: E.C.size };
+  })();
+
+(async () => {
+  const H = await serve();
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM || undefined,
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  });
+  fs.mkdirSync(path.join(__dirname, 'out'), { recursive: true });
+
+  for (const inClaude of [false, true]) {
+    const where = inClaude ? 'in Claude' : 'on its own';
+    const pg = await open(browser, H.url, inClaude);
+    need(await pg.evaluate((c) => window.__ed.inClaude === c, inClaude), where + ': the page knows where it runs');
+
+    for (const s of SAMPLES) {
+      const tag = where + ', ' + s.file + ': ';
+      await add(pg, path.join(ROOT, 'samples', s.file));
+      const r = await pg.evaluate(rigAndRead);
+      need(r.offered && r.ok, tag + 'a bare model is offered "Rig it for me" and it works');
+      need(s.kind.test(r.msg), tag + 'read as ' + ((r.msg.match(/for (.*?) and gave/) || [0, '?'])[1]) + ' (' + (r.bones - 1) + ' bones)');
+      need(r.legs === s.legs, tag + s.legs + ' walking legs set up (' + r.legs + ')');
+      need(r.wheels.length === s.wheels && r.wheels.every((x) => x > 0), tag + s.wheels + ' wheels, each with a radius (' + r.wheels.length + ')');
+      need(r.speed > 0 && r.moved > r.size * 0.05 && !r.nan, tag + 'it moves when told to walk (' + r.moved.toFixed(3) + ' in 1.5 s)');
+      need(r.verts > 0 && !r.badSum && !r.onRoot, tag + 'every point of the skin follows a real bone and its weights add up to 1');
+      need(r.again === false, tag + 'a second press is refused');
+
+      const bytes = Buffer.from(r.b64, 'base64');
+      const J = glbJson(bytes), v = await validate(bytes);
+      const out = path.join(__dirname, 'out', (inClaude ? 'c-' : 'a-') + s.file);
+      fs.writeFileSync(out, bytes);
+      need(v.err === 0, tag + 'the saved file is valid glTF' + (v.err ? ' (' + v.first + ')' : ''));
+      need(J.skins && J.skins[0].joints.length === r.bones, tag + 'the saved file holds the skeleton (' + r.bones + ' joints)');
+      need((J.animations || []).some((a) => /walk|roll|move/i.test(a.name || '')), tag + 'the saved file holds the made movement (' + (J.animations || []).map((a) => a.name).join(', ') + ')');
+
+      // add the saved file back: it must open with its skeleton and not be offered a new one
+      await add(pg, out);
+      const back = await pg.evaluate(() => {
+        const E = window.__ed;
+        E.setMode('bone');
+        return { bones: E.boneNames().length, offered: !document.querySelector('#autoRow').hidden };
+      });
+      need(back.bones === r.bones && !back.offered, tag + 'the saved file opens again with the same ' + r.bones + ' bones');
+    }
+
+    // one Undo takes a whole auto-rig back
+    await add(pg, path.join(ROOT, 'samples', 'fox.glb'));
+    const u = await pg.evaluate(async () => {
+      const E = window.__ed;
+      E.setMode('bone');
+      await E.autoRig();
+      const had = E.boneNames().length;
+      E.undo();
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+        try {
+          if (E.C && !E.busy && E.boneNames().length === 1) break;
+        } catch (e) {}
+      }
+      return { had, now: E.boneNames().length, offered: !document.querySelector('#autoRow').hidden };
+    });
+    need(u.had > 1 && u.now === 1 && u.offered, where + ': one Undo takes the whole rig back (' + u.had + ' bones to ' + u.now + ')');
+
+    if (inClaude) {
+      const st = await pg.evaluate(() => ({ models: Object.keys(window.__store.models || {}).length, assets: Object.values(window.__store.__assets || {}).map((a) => a.name) }));
+      need(st.models >= SAMPLES.length, where + ': each added model has a record a Claude session can list (' + st.models + ')');
+      need(st.assets.length >= SAMPLES.length && st.assets.every((n) => /\.json$/.test(n)), where + ': each file is kept as a JSON container (' + st.assets.length + ' files)');
+      const first = Object.values(H.blobs)[0], C = JSON.parse(first.toString());
+      const raw = Buffer.from(C.glb_base64 || '', 'base64');
+      need(C.format === 'glb-in-json-1' && raw.slice(0, 4).toString() === 'glTF', where + ': the container unpacks to a GLB');
+    }
+    need(pg.errs.length === 0, where + ': no errors on the page' + (pg.errs.length ? ' (' + pg.errs[0] + ')' : ''));
+    await pg.context().close();
+  }
+
+  await browser.close();
+  H.srv.close();
+  console.log('\n' + (fails.length ? fails.length + ' FAILED' : 'all passed'));
+  process.exit(fails.length ? 1 : 0);
+})();
