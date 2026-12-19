@@ -71,7 +71,7 @@ export function makeProc(THREE) {
       ends: Object.assign({}, cfg.ends || {})
     });
     const driven = n =>
-      c.legs.some(L => L.up === n || L.lo === n || L.foot === n) ||
+      c.legs.some(L => L.up === n || L.lo === n || L.mid === n || L.foot === n) ||
       c.spine.some(s => s.bone === n) ||
       c.springs.some(s => s.bone === n) ||
       c.follow.some(s => s.bone === n) ||
@@ -323,8 +323,27 @@ export function makeProc(THREE) {
 
     _leg(L) {
       const a = this.rest[L.up].wp,
-        b = this.rest[L.lo].wp,
+        b0 = this.rest[L.lo].wp,
         c = this.rest[L.foot].wp;
+      // a leg of three bones (hip, knee, hock: "mid") solves like a dog's hind leg: the lowest bone keeps its
+      // rest angle to the thigh, so thigh + lowest bone act as one fixed bone and the leg is two-bone IK again
+      let M = null,
+        b = b0;
+      if (L.mid && this.rest[L.mid]) {
+        const m = this.rest[L.mid].wp,
+          s1 = b0.distanceTo(a),
+          s3 = c.distanceTo(m),
+          u1 = b0.clone().sub(a).normalize(),
+          u3 = c.clone().sub(m).normalize(),
+          w = u1.clone().multiplyScalar(s1).addScaledVector(u3, s3);
+        let n = u1.clone().cross(u3);
+        if (n.length() < 1e-4) n = u1.clone().cross(c.clone().sub(a));
+        if (n.length() < 1e-4) n = v3(1, 0, 0);
+        n.normalize();
+        const ang = (x, y) => Math.atan2(n.dot(x.clone().cross(y)), x.dot(y));
+        M = { s1, s3, al: ang(u1, u3), ph: ang(u1, w.clone().normalize()), nRest: n };
+        b = a.clone().add(w); // the elbow of the two-bone stand-in
+      }
       const ac = c.clone().sub(a),
         l = ac.length(),
         d = ac.clone().normalize(),
@@ -355,10 +374,16 @@ export function makeProc(THREE) {
           par && par.isBone
             ? home.clone().applyMatrix4(par.matrixWorld.clone().invert().multiply(this.ent.matrixWorld))
             : null;
+      if (M) {
+        // which way round the leg plane turns, taken from the rest pose
+        const d0 = c.clone().sub(a).normalize();
+        M.sg = Math.sign(M.nRest.dot(d0.clone().cross(pole.clone().normalize()))) || 1;
+      }
       return {
         ...L,
         par,
         homeP,
+        M,
         l1: b.distanceTo(a),
         l2: c.distanceTo(b),
         pole: pole.normalize(),
@@ -805,6 +830,14 @@ export function makeProc(THREE) {
       const own = clip && clip.raw && this.going < 0.02; // it stands and plays the file's animation as it is
       const ikw = clamp(cv('$ik', clip && clip.raw ? this.going : 1), 0, 1);
       this.gaitOn = cv('$gait', own ? 0 : 1) > 0.5 ? 1 : 0;
+      // "$root": the action carries the whole creature along at this speed (meters a second, its own left/up/front),
+      // so it walks there on its own feet (backing up while it drags, say); in the game the server's moves do this
+      const rv = tr && tr.$root ? sample(tr.$root, ct) : null;
+      this.rootMove = !!rv;
+      if (rv && (rv[0] || rv[1] || rv[2])) {
+        ent.position.addScaledVector(T1.set(rv[0], rv[1], rv[2]).applyQuaternion(ent.quaternion), dt);
+        ent.updateMatrixWorld(true);
+      }
 
       // reset to rest
       for (const n in this.bones) {
@@ -1124,8 +1157,10 @@ export function makeProc(THREE) {
         const up = this.bones[L.up],
           lo = this.bones[L.lo],
           ft = this.bones[L.foot];
-        const fkU = up.quaternion.clone(),
+        const md = L.M ? this.bones[L.mid] : null,
+          fkU = up.quaternion.clone(),
           fkL = lo.quaternion.clone(),
+          fkM = md ? md.quaternion.clone() : null,
           fkF = ft.quaternion.clone();
         // one leg can be let go by itself ("$ik|<leg name>": 0), so paws lift while the other feet stay planted
         const lw = ikw * clamp(cv('$ik|' + L.name, 1), 0, 1);
@@ -1142,13 +1177,29 @@ export function makeProc(THREE) {
           const pole = v3().copy(L.pole).applyQuaternion(ent.quaternion);
           pole.addScaledVector(dir, -pole.dot(dir)).normalize();
           const knee = a.clone().addScaledVector(dir, x).addScaledVector(pole, h);
-          this._aim(up, lo.getWorldPosition(v3()).sub(a), knee.clone().sub(a));
-          const kb = lo.getWorldPosition(v3()),
-            end = a.clone().addScaledVector(dir, d);
-          this._aim(lo, ft.getWorldPosition(v3()).sub(kb), end.sub(kb));
+          if (md) {
+            // hip -> knee along u1, knee -> hock (the middle bone), hock -> ankle along u3
+            const G = L.M,
+              n = dir.clone().cross(pole).normalize().multiplyScalar(G.sg),
+              u1 = knee.clone().sub(a).normalize().applyAxisAngle(n, -G.ph),
+              u3 = u1.clone().applyAxisAngle(n, G.al),
+              pK = a.clone().addScaledVector(u1, G.s1),
+              end = a.clone().addScaledVector(dir, d),
+              hock = end.clone().addScaledVector(u3, -G.s3);
+            this._aim(up, lo.getWorldPosition(v3()).sub(a), pK.sub(a));
+            const kb = lo.getWorldPosition(v3());
+            this._aim(lo, md.getWorldPosition(v3()).sub(kb), hock.clone().sub(kb));
+            const hb = md.getWorldPosition(v3());
+            this._aim(md, ft.getWorldPosition(v3()).sub(hb), end.sub(hb));
+          } else {
+            this._aim(up, lo.getWorldPosition(v3()).sub(a), knee.clone().sub(a));
+            const kb = lo.getWorldPosition(v3()),
+              end = a.clone().addScaledVector(dir, d);
+            this._aim(lo, ft.getWorldPosition(v3()).sub(kb), end.sub(kb));
+          }
           const full = L.l1 + L.l2;
           L.over = !L.swing && dl > full * 1.02;
-          if (dl > full * 0.999) {
+          if (dl > full * 0.999 && !md) {
             // a little past its reach: let the leg give, like a stretched joint, instead of leaving the floor
             const ex = Math.min(dl, full * (g.stretch || 1.18)) - full * 0.999;
             lo.getWorldPosition(T1).addScaledVector(dir, (ex * L.l1) / full);
@@ -1178,6 +1229,7 @@ export function makeProc(THREE) {
             // (slerpQuaternions writes its first value into the target first, so the target cannot be the second)
             up.quaternion.copy(fkU.slerp(up.quaternion, lw));
             lo.quaternion.copy(fkL.slerp(lo.quaternion, lw));
+            if (md) md.quaternion.copy(fkM.slerp(md.quaternion, lw));
             ft.quaternion.copy(fkF.slerp(ft.quaternion, lw));
             up.updateWorldMatrix(false, true);
           }

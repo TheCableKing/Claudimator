@@ -727,7 +727,7 @@ async function saveGlb() {
 // ---- what a bone does without keys ----
 const ROLE = { foot: 'a foot', chain: 'one more link of the chain', dangle: 'something that dangles', wheel: 'a wheel', wing: 'a wing', hover: 'a body that floats', slither: 'a link of a body that waves', leg: 'the top of a walking leg', none: 'nothing by itself' };
 function jobOf(n) {
-  const c = C.cfg, L = (c.legs || []).find((l) => [l.up, l.lo, l.foot].includes(n));
+  const c = C.cfg, L = (c.legs || []).find((l) => [l.up, l.lo, l.mid, l.foot].includes(n));
   if (L) return L.foot === n ? 'It is the foot of a walking leg: it stays flat on the ground and rolls with each step.' : 'It is part of a walking leg: it follows its planted foot.';
   if ((c.level || []).some((s) => s.bone === n)) return 'It is kept flat while the limb it hangs on swings.';
   const f = (c.follow || []).find((s) => s.bone === n), sp = (c.spine || []).some((s) => s.bone === n);
@@ -1358,7 +1358,7 @@ function step(dt) { fDt += dt;
   }
   dt *= sp;
   const walk = $('#walk').getAttribute('aria-pressed') === 'true' && !(C.clip && C.clip.ragdoll);
-  walkV += ((walk && C.gaitOn ? d.speed * 0.8 : 0) - walkV) * Math.min(1, dt * (C.gaitOn ? 4 : 12)); // an action that plants the feet stops the walk, as it does in the game
+  walkV += ((walk && C.gaitOn && !C.rootMove ? d.speed * 0.8 : 0) - walkV) * Math.min(1, dt * (C.gaitOn ? 4 : 12)); // an action that plants the feet stops the walk, as it does in the game
   if (walk) { C.ent.rotation.y += dt * 0.25 * Math.min(1, walkV / Math.max(1e-6, d.speed * 0.8)); C.ent.position.x += Math.sin(C.ent.rotation.y) * walkV * dt; C.ent.position.z += Math.cos(C.ent.rotation.y) * walkV * dt; }
   if (c && !c.ragdoll) {
     if (playing) { tNow = Math.min(c.dur, C.clip === c ? C.clipT + dt : tNow + dt); if (tNow >= c.dur - 1e-4) { gap += dt; if (gap > 0.5) { if ($('#rep').getAttribute('aria-pressed') === 'true') { tNow = 0; gap = 0; C.stopClip(); C.play(clipName); } else { playing = false; drawAll(); } } } }
