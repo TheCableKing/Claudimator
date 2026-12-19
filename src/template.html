@@ -285,6 +285,8 @@ async function pick(i, keep) {
       if (d.uploaded && !d.ready) setupUpload(d, g);
       if (d.uploaded && !d.asset && assets && !d.keepTried && BYTES[d.id]) keepFile(d); // a file kept only in this browser so far
       g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      // "cut": what a wall would hide (an arm drawn back through its grate) is not drawn
+      if (d.cut) { const pl = new THREE.Plane(), src = new THREE.Plane(new THREE.Vector3(d.cut[0], d.cut[1], d.cut[2]), d.cut[3]); g.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { m.clippingPlanes = [pl]; m.clipShadows = true; } }); g.scene.userData.cut = { pl, src }; renderer.localClippingEnabled = true; }
       g.scene.updateMatrixWorld(true); applyRig(g.scene, (EDIT[d.id] || {}).rig);
       const base = { bones: new Map(), skins: [] };
       g.scene.traverse((o) => { if (o.isBone) base.bones.set(o, { p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone(), w: o.matrixWorld.clone() });
@@ -1367,6 +1369,7 @@ function frame() {
   const w = $('#stage').clientWidth, h = $('#stage').clientHeight;
   if (renderer.domElement.width !== Math.round(w * renderer.getPixelRatio()) || renderer.domElement.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); placeHead(); }
   follow(); ctl.update(); placeGiz();
+  if (C && C.ent) C.ent.traverse((o) => { const u = o.userData.cut; if (u) { o.updateMatrixWorld(); u.pl.copy(u.src).applyMatrix4(o.matrixWorld); } });
   if (noMarks || (plain && mode === 'anim')) { const o = [dots, pickDot, helper, giz].filter((x) => x && x.visible); for (const x of o) x.visible = false; renderer.render(scene, cam); for (const x of o) x.visible = true; return; } // pictures of the model alone (checks)
   renderer.render(scene, cam);
 }

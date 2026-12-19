@@ -437,11 +437,18 @@ export function makeProc(THREE) {
               rc.tips && rc.tips[n]
                 ? v3().fromArray(rc.tips[n])
                 : this.rest[n].wp.clone().multiplyScalar(2).sub(this.rest[par].wp),
-            off = tip
-              .clone()
-              .sub(this.rest[n].wp)
-              .applyQuaternion(this.rest[n].wq.clone().invert())
-              .applyQuaternion(b.getWorldQuaternion(qt()));
+            rp = this.rest[n].wp;
+          // a foot's made-up tip must not start under the floor (the floor would throw the whole leg into the air)
+          if (tip.y < 0.004 && rp.y > 0.004)
+            tip
+              .sub(rp)
+              .multiplyScalar((rp.y - 0.004) / (rp.y - tip.y))
+              .add(rp);
+          const off = tip
+            .clone()
+            .sub(this.rest[n].wp)
+            .applyQuaternion(this.rest[n].wq.clone().invert())
+            .applyQuaternion(b.getWorldQuaternion(qt()));
           add(n + '$tip', b.getWorldPosition(v3()).add(off), tip, r * 0.6);
           kids[n].push(n + '$tip');
           kids[n + '$tip'] = [];
@@ -858,7 +865,7 @@ export function makeProc(THREE) {
           (s.idleX || 0) * (1 - m) * Math.sin(this.t * (s.idleHz || 1.3) * 2 * Math.PI + (s.lag || 0) * 6) +
             (s.waveX || 0) * m * Math.sin(2 * Math.PI * (this.phase * (wave.per || 1) - (s.lag || 0))), // degrees: an arm swinging with the stride
           y * 57.3 + idle,
-          0
+          (s.waveZ || 0) * m * Math.sin(2 * Math.PI * (this.phase * (wave.per || 1) - (s.lag || 0))) // degrees: shoulders rocking
         );
       }
       // parts that beat by themselves (wings): slower and smaller while it stays in place

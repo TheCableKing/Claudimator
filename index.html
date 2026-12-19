@@ -630,11 +630,18 @@ function makeProc(THREE) {
               rc.tips && rc.tips[n]
                 ? v3().fromArray(rc.tips[n])
                 : this.rest[n].wp.clone().multiplyScalar(2).sub(this.rest[par].wp),
-            off = tip
-              .clone()
-              .sub(this.rest[n].wp)
-              .applyQuaternion(this.rest[n].wq.clone().invert())
-              .applyQuaternion(b.getWorldQuaternion(qt()));
+            rp = this.rest[n].wp;
+          // a foot's made-up tip must not start under the floor (the floor would throw the whole leg into the air)
+          if (tip.y < 0.004 && rp.y > 0.004)
+            tip
+              .sub(rp)
+              .multiplyScalar((rp.y - 0.004) / (rp.y - tip.y))
+              .add(rp);
+          const off = tip
+            .clone()
+            .sub(this.rest[n].wp)
+            .applyQuaternion(this.rest[n].wq.clone().invert())
+            .applyQuaternion(b.getWorldQuaternion(qt()));
           add(n + '$tip', b.getWorldPosition(v3()).add(off), tip, r * 0.6);
           kids[n].push(n + '$tip');
           kids[n + '$tip'] = [];
@@ -1051,7 +1058,7 @@ function makeProc(THREE) {
           (s.idleX || 0) * (1 - m) * Math.sin(this.t * (s.idleHz || 1.3) * 2 * Math.PI + (s.lag || 0) * 6) +
             (s.waveX || 0) * m * Math.sin(2 * Math.PI * (this.phase * (wave.per || 1) - (s.lag || 0))), // degrees: an arm swinging with the stride
           y * 57.3 + idle,
-          0
+          (s.waveZ || 0) * m * Math.sin(2 * Math.PI * (this.phase * (wave.per || 1) - (s.lag || 0))) // degrees: shoulders rocking
         );
       }
       // parts that beat by themselves (wings): slower and smaller while it stays in place
@@ -1424,6 +1431,8 @@ async function pick(i, keep) {
       if (d.uploaded && !d.ready) setupUpload(d, g);
       if (d.uploaded && !d.asset && assets && !d.keepTried && BYTES[d.id]) keepFile(d); // a file kept only in this browser so far
       g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      // "cut": what a wall would hide (an arm drawn back through its grate) is not drawn
+      if (d.cut) { const pl = new THREE.Plane(), src = new THREE.Plane(new THREE.Vector3(d.cut[0], d.cut[1], d.cut[2]), d.cut[3]); g.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { m.clippingPlanes = [pl]; m.clipShadows = true; } }); g.scene.userData.cut = { pl, src }; renderer.localClippingEnabled = true; }
       g.scene.updateMatrixWorld(true); applyRig(g.scene, (EDIT[d.id] || {}).rig);
       const base = { bones: new Map(), skins: [] };
       g.scene.traverse((o) => { if (o.isBone) base.bones.set(o, { p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone(), w: o.matrixWorld.clone() });
@@ -3677,6 +3686,7 @@ function frame() {
   const w = $('#stage').clientWidth, h = $('#stage').clientHeight;
   if (renderer.domElement.width !== Math.round(w * renderer.getPixelRatio()) || renderer.domElement.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); placeHead(); }
   follow(); ctl.update(); placeGiz();
+  if (C && C.ent) C.ent.traverse((o) => { const u = o.userData.cut; if (u) { o.updateMatrixWorld(); u.pl.copy(u.src).applyMatrix4(o.matrixWorld); } });
   if (noMarks || (plain && mode === 'anim')) { const o = [dots, pickDot, helper, giz].filter((x) => x && x.visible); for (const x of o) x.visible = false; renderer.render(scene, cam); for (const x of o) x.visible = true; return; } // pictures of the model alone (checks)
   renderer.render(scene, cam);
 }
