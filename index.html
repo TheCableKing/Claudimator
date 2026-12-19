@@ -1020,17 +1020,28 @@ function makeProc(THREE) {
         B = cfg.body;
       this.thumpV += (-(g.thumpK || 120) * this.thump - (g.thumpC || 14) * this.thumpV) * dt;
       this.thump += this.thumpV * dt;
+      // lurch: the body is thrown forward and down as a named leg reaches (how hard per leg), then hauls itself back up
+      let lurch = 0;
+      if (g.lurch) {
+        let want = 0;
+        for (const L of this.legs)
+          if (L.swing) want = Math.max(want, (g.lurch.legs[L.name] || 0) * clamp(L.s, 0, 1) ** 2);
+        const k = want > (this.lurch || 0) ? g.lurch.fall || 30 : g.lurch.rise || 4;
+        lurch = this.lurch = (this.lurch || 0) + (want - (this.lurch || 0)) * Math.min(1, k * dt);
+      }
       if (B) {
         const bob = (g.bob || 0) * m * Math.cos(2 * Math.PI * (g.beats || 2) * this.phase);
         this._shift(
           B,
           -lean.x * (g.leanShift || 0),
-          (g.drop || 0) * (g.dropGoing ? this.going || 0 : 1) + bob + this.thump, // dropGoing: it sinks into its stride only while it walks
-          -lean.z * (g.leanShift || 0) * 0.6
+          (g.drop || 0) * (g.dropGoing ? this.going || 0 : 1) + bob + this.thump - lurch * ((g.lurch || 0).drop || 0), // dropGoing: it sinks into its stride only while it walks
+          -lean.z * (g.leanShift || 0) * 0.6 + lurch * ((g.lurch || 0).shift || 0)
         );
         this._turn(
           B,
-          lean.z * (g.leanPitch || 0) + (g.pitchBySpeed || 0) * clamp(fsp / (cfg.speed || 1), -1, 1),
+          lean.z * (g.leanPitch || 0) +
+            (g.pitchBySpeed || 0) * clamp(fsp / (cfg.speed || 1), -1, 1) +
+            lurch * ((g.lurch || 0).pitch || 0),
           0,
           lean.x * (g.leanRoll || 0) +
             (g.rollByTurn || 0) * this.turn +
@@ -1056,6 +1067,7 @@ function makeProc(THREE) {
         this._turn(
           s.bone,
           (s.idleX || 0) * (1 - m) * Math.sin(this.t * (s.idleHz || 1.3) * 2 * Math.PI + (s.lag || 0) * 6) +
+            (s.lurch || 0) * lurch + // degrees: thrown forward with the body's lurch
             (s.waveX || 0) * m * Math.sin(2 * Math.PI * (this.phase * (wave.per || 1) - (s.lag || 0))), // degrees: an arm swinging with the stride
           y * 57.3 + idle,
           (s.waveZ || 0) * m * Math.sin(2 * Math.PI * (this.phase * (wave.per || 1) - (s.lag || 0))) // degrees: shoulders rocking
