@@ -201,6 +201,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 // Bones that move without keys: cfg.follow [{bone, of, delay, gain}] repeats another bone's keys a moment later (one
 // more link of a tail), cfg.level [{bone, w}] keeps a bone flat while its limb swings (a foot), a spring with
 // local: true wobbles from its own bone's movement (an ear). extendCfg() adds these for bones given a role.
+// cfg.grips [{up, lo, hand, to}] keeps a hand on another bone where it held it at rest (both hands on a mop handle):
+// the arm bends to reach it, the elbow bowing the way it did at rest; a clip lets go with "$grip|<hand>": 0.
 function makeProc(THREE) {
   const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
     qt = () => new THREE.Quaternion();
@@ -449,6 +451,16 @@ function makeProc(THREE) {
       this.gaitOn = 1;
       this.legs = (cfg.legs || []).map(L => this._leg(L));
       this.wheels = (cfg.wheels || []).map(w => ({ ...w, spin: 0, yaw: 0, prev: null }));
+      this.grips = (cfg.grips || [])
+        .filter(g => this.bones[g.up] && this.bones[g.lo] && this.bones[g.hand] && this.bones[g.to])
+        .map(g => {
+          const ru = this.rest[g.up], rl = this.rest[g.lo], rh = this.rest[g.hand], rt = this.rest[g.to];
+          const ti = rt.wq.clone().invert(), dir = rh.wp.clone().sub(ru.wp).normalize(), el = rl.wp.clone().sub(ru.wp);
+          el.addScaledVector(dir, -el.dot(dir));
+          const pb = this.bones[g.up].parent, pq = pb && pb.isBone ? this.rest[pb.name].wq : this.modelRest.q;
+          return { ...g, at: rh.wp.clone().sub(rt.wp).applyQuaternion(ti), hq: ti.clone().multiply(rh.wq), l1: rl.wp.distanceTo(ru.wp), l2: rh.wp.distanceTo(rl.wp),
+            pole: (el.length() > 1e-4 ? el.normalize() : v3(0, 0, 1)).applyQuaternion(pq.clone().invert()) };
+        });
       this.pistons = (cfg.pistons || []).map(p => {
         const b = this.rest[p.bone],
           to = this.rest[p.to],
@@ -574,6 +586,68 @@ function makeProc(THREE) {
       if (!b) return;
       b.position.add(T1.set(x, y, z).applyQuaternion(this.rest[name].pwqi));
     }
+    // hands kept on what they hold (two-bone IK to their spot on the held bone); weight(hand) 0 lets go
+    _grips(weight) {
+      // a held thing swung out of an arm's reach turns back about its own joint until every hand holding it can reach it
+      // again; if the hands pull against each other it eases back toward how it was held at rest (where all could reach)
+      const live = this.grips.filter(G => clamp(weight(G.hand), 0, 1) > 0);
+      const miss = G => {
+        const to = this.bones[G.to], a = this.bones[G.up].getWorldPosition(v3()), h = to.getWorldPosition(v3());
+        const t = G.at.clone().applyQuaternion(to.getWorldQuaternion(qt())).add(h);
+        return { a, h, t, over: t.distanceTo(a) - (G.l1 + G.l2) * 0.995 };
+      };
+      for (let k = 0; k < 6; k++) {
+        let any = false;
+        for (const G of live) {
+          const m = miss(G);
+          if (m.over <= 0) continue;
+          any = true;
+          const dl = m.t.distanceTo(m.a), want = m.a.clone().add(m.t.clone().sub(m.a).multiplyScalar((dl - m.over) / dl));
+          this._aim(this.bones[G.to], m.t.clone().sub(m.h), want.sub(m.h));
+        }
+        if (!any) break;
+      }
+      for (const n of new Set(live.map(G => G.to))) {
+        const hold = live.filter(G => G.to === n), to = this.bones[n];
+        if (!hold.some(G => miss(G).over > 0)) continue;
+        const q0 = to.quaternion.clone(), qr = this.rest[n].q;
+        let lo = 0, hi = 1;
+        for (let k = 0; k < 8; k++) {
+          const mid = (lo + hi) / 2;
+          to.quaternion.copy(q0).slerp(qr, mid);
+          to.updateWorldMatrix(false, true);
+          if (hold.some(G => miss(G).over > 0)) lo = mid;
+          else hi = mid;
+        }
+        to.quaternion.copy(q0).slerp(qr, hi);
+        to.updateWorldMatrix(false, true);
+      }
+      for (const G of this.grips) {
+        const gw = clamp(weight(G.hand), 0, 1);
+        if (gw <= 0) continue;
+        const up = this.bones[G.up], lo = this.bones[G.lo], hd = this.bones[G.hand], to = this.bones[G.to];
+        const fU = up.quaternion.clone(), fL = lo.quaternion.clone(), fH = hd.quaternion.clone();
+        const tq = to.getWorldQuaternion(qt()), a = up.getWorldPosition(v3()), t = G.at.clone().applyQuaternion(tq).add(to.getWorldPosition(v3()));
+        const dir = t.clone().sub(a), dl = dir.length(), d = clamp(dl, Math.abs(G.l1 - G.l2) + 1e-4, (G.l1 + G.l2) * 0.999);
+        dir.divideScalar(dl || 1);
+        const x = (G.l1 * G.l1 - G.l2 * G.l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, G.l1 * G.l1 - x * x));
+        const pole = G.pole.clone().applyQuaternion(up.parent.getWorldQuaternion(qt()));
+        pole.addScaledVector(dir, -pole.dot(dir));
+        if (pole.lengthSq() < 1e-8) pole.set(0, 0, 1);
+        pole.normalize();
+        const knee = a.clone().addScaledVector(dir, x).addScaledVector(pole, h);
+        this._aim(up, lo.getWorldPosition(v3()).sub(a), knee.clone().sub(a));
+        const kb = lo.getWorldPosition(v3()), end = a.clone().addScaledVector(dir, d);
+        this._aim(lo, hd.getWorldPosition(v3()).sub(kb), end.sub(kb));
+        this._setWorldQ(hd, tq.clone().multiply(G.hq));
+        if (gw < 1) {
+          up.quaternion.copy(fU.slerp(up.quaternion, gw));
+          lo.quaternion.copy(fL.slerp(lo.quaternion, gw));
+          hd.quaternion.copy(fH.slerp(hd.quaternion, gw));
+          up.updateWorldMatrix(false, true);
+        }
+      }
+    }
     _setWorldQ(b, wq) {
       b.parent.getWorldQuaternion(Q3);
       b.quaternion.copy(Q3.invert().multiply(wq));
@@ -681,6 +755,12 @@ function makeProc(THREE) {
         // each hull point is pinned to the bone, its children and the first four hull points
         const own = 1 + kids[n].length;
         for (let i = 0; i < own + 4; i++) for (let j = Math.max(i + 1, own); j < G.length; j++) stick(G[i], G[j], 1, 1);
+      }
+      // a gripping hand stays fixed to what it holds (the grips keep it there afterwards; this lets the floor hold both)
+      for (const G of this.grips || []) {
+        const A = [G.hand, ...(hulls[G.hand] || []).slice(0, 4)].filter(n => n in idx),
+          B = [G.to, ...(kids[G.to] || []), ...(hulls[G.to] || []).slice(0, 4)].filter(n => n in idx);
+        for (const a of A) for (const b of B) stick(a, b, 1, 1);
       }
       // thick parts cannot twist or fold far against the thick part before them (a head on its neck, chest on waist)
       const parentOf = {};
@@ -828,6 +908,8 @@ function makeProc(THREE) {
           this._setWorldQ(b, Q2.setFromUnitVectors(d0, d1).multiply(base));
         }
       }
+      // a dead hand keeps its hold (a hand fused to what it carried would tear away from it)
+      this._grips(() => 1);
     }
 
     play(name, opts = {}) {
@@ -1310,6 +1392,7 @@ function makeProc(THREE) {
           }
         }
       }
+      this._grips(n => cv('$grip|' + n, 1));
       // how each hanging part's own bone was thrown about this frame, for its spring next frame
       for (const s of this.springs) {
         if (!s.local) continue;
