@@ -152,7 +152,27 @@ const rigAndRead = (wheelX) =>
     const out = E.buildGlb().bytes;
     let s = '';
     for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
-    return { offered, ok, msg, verts, badSum, onRoot, bones, again, wheels, axles, lift, wheelPts, wheelLoose, legs: (d.legs || []).length, speed: d.speed, moved, nan, b64: btoa(s), size: E.C.size };
+    // an action that holds the feet still, played to its end, then "While walking": it must walk off, not hold the last frame
+    let after = null;
+    E.setMode('anim');
+    if (!q('#walk').hidden && (d.legs || []).length) {
+      E.sel('$body');
+      q('#newClip').click();
+      const nm = q('#clip').value, c = d.clips[nm];
+      c.tracks.$gait = [[0, 0], [c.dur, 0]];
+      E.clip(nm);
+      if (q('#rep').getAttribute('aria-pressed') === 'true') q('#rep').click();
+      q('#play').click();
+      E.step(1 / 60, Math.ceil(c.dur * 60) + 40);
+      const p0 = E.C.ent.position.clone();
+      q('#walk').click();
+      E.step(1 / 60, 150);
+      after = E.C.ent.position.distanceTo(p0) / E.C.size;
+      q('#walk').click();
+      E.step(1 / 60, 30);
+    }
+    E.setMode('bone');
+    return { offered, ok, msg, verts, badSum, onRoot, bones, again, wheels, axles, lift, wheelPts, wheelLoose, after, legs: (d.legs || []).length, speed: d.speed, moved, nan, b64: btoa(s), size: E.C.size };
   })();
 
 (async () => {
@@ -182,6 +202,7 @@ const rigAndRead = (wheelX) =>
       }
       if (s.flies) need(r.lift > r.size * 0.1, tag + 'it lifts off the floor when it moves (' + r.lift.toFixed(3) + ')');
       need(r.speed > 0 && r.moved > r.size * 0.05 && !r.nan, tag + 'it moves when told to walk (' + r.moved.toFixed(3) + ' in 1.5 s)');
+      if (r.after !== null) need(r.after > 0.2, tag + 'walking after an action has ended really walks (' + r.after.toFixed(2) + ' sizes)');
       need(r.verts > 0 && !r.badSum && !r.onRoot, tag + 'every point of the skin follows a real bone and its weights add up to 1');
       need(r.again === false, tag + 'a second press is refused');
 

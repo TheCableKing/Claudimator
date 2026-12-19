@@ -1354,10 +1354,10 @@ function step(dt) { fDt += dt;
   dt *= sp;
   const walk = $('#walk').getAttribute('aria-pressed') === 'true' && !(C.clip && C.clip.ragdoll);
   walkV += ((walk && C.gaitOn ? d.speed * 0.8 : 0) - walkV) * Math.min(1, dt * (C.gaitOn ? 4 : 12)); // an action that plants the feet stops the walk, as it does in the game
-  if (walk) { C.ent.rotation.y += dt * 0.25; C.ent.position.x += Math.sin(C.ent.rotation.y) * walkV * dt; C.ent.position.z += Math.cos(C.ent.rotation.y) * walkV * dt; }
+  if (walk) { C.ent.rotation.y += dt * 0.25 * Math.min(1, walkV / Math.max(1e-6, d.speed * 0.8)); C.ent.position.x += Math.sin(C.ent.rotation.y) * walkV * dt; C.ent.position.z += Math.cos(C.ent.rotation.y) * walkV * dt; }
   if (c && !c.ragdoll) {
     if (playing) { tNow = Math.min(c.dur, C.clip === c ? C.clipT + dt : tNow + dt); if (tNow >= c.dur - 1e-4) { gap += dt; if (gap > 0.5) { if ($('#rep').getAttribute('aria-pressed') === 'true') { tNow = 0; gap = 0; C.stopClip(); C.play(clipName); } else { playing = false; drawAll(); } } } }
-    else if (tNow < 1e-4 && !c.raw) { if (C.clip) C.stopClip(); } // nothing playing yet: it stands or walks as it does by itself, without the action's first frame (and its planted feet) laid over it
+    else if ((tNow < 1e-4 || walk) && !c.raw) { if (C.clip) C.stopClip(); } // nothing playing: it stands or walks as it does by itself, without the action's first frame laid over it, or its last frame (and planted feet) held under a walk
     else { C.rag = null; C.clip = c; C.clipName = clipName; C.clipHold = !!c.hold; C.clipDone = false; C.hold = null; C.clipT = Math.min(tNow, c.dur - 0.002) - dt; }
   } else if (c && c.ragdoll && playing) { tNow += dt; if (tNow > 4 && $('#rep').getAttribute('aria-pressed') === 'true') { tNow = 0; C.stopClip(); C.play(clipName); } }
   C.update(dt); drawDots();
