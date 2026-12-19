@@ -295,7 +295,7 @@ async function pick(i, keep) {
   } catch (e) { $('#status').textContent = 'Could not load ' + d.name + ': ' + why(e) + '.'; $('#app').classList.add('empty'); if (d.uploaded) $('#removeModel').hidden = false; return; }
   if (cur !== i) return;
   applyJoints(); // builds C with any saved joint moves
-  const Dm = d.cam[0], H = d.cam[1], O = d.org || [0, 0, 0]; if (!keep) { cam.position.set(O[0] + Dm * 0.75, O[1] + H, O[2] + Dm * 0.85); ctl.target.set(O[0], O[1] + H * 0.3, O[2]); } ctl.minDistance = Dm * 0.2; ctl.maxDistance = Dm * 6; cam.near = Dm * 0.01; cam.far = Math.max(120, Dm * 40); cam.updateProjectionMatrix();
+  const Dm = d.cam[0], H = d.cam[1], O = d.org || [0, 0, 0]; if (!keep) { cam.position.set(O[0] + Dm * 0.75, O[1] + H, O[2] + Dm * 0.85); ctl.target.set(O[0], O[1] + H * 0.3, O[2]); fS.set(0, 0, 0); } ctl.minDistance = Dm * 0.2; ctl.maxDistance = Dm * 6; cam.near = Dm * 0.01; cam.far = Math.max(120, Dm * 40); cam.updateProjectionMatrix();
   scene.fog.near = Math.max(14, Dm * 5); scene.fog.far = Math.max(40, Dm * 14);
   const s = Dm * 1.3; Object.assign(key.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: Math.min(0.1, Dm * 0.02), far: s * 8 }); key.shadow.camera.updateProjectionMatrix();
   const fs = Math.max(1, Dm / 4); floor.scale.setScalar(fs); floor.position.set(O[0], O[1], O[2]); if (floor.material.map) floor.material.map.dispose();
@@ -1188,7 +1188,7 @@ async function rigOp(op) {
     if (d.length() > 1e-6) { if (K0.unQ && K0.unQ.has(bb)) d.applyQuaternion(bb.parent.getWorldQuaternion(new THREE.Quaternion()).invert()).applyQuaternion(K0.unQ.get(bb)); const B = ed().bones; for (const nm of [op.name, ...descend(bb)]) { const m = B[nm] || [0, 0, 0]; B[nm] = [m[0] + d.x, m[1] + d.y, m[2] + d.z].map(r5); } applyJoints(true); } }
   if (op.op === 'add') selBone(op.name); if (op.op === 'remove') ed().moved = false; drawAll(); save(); return true;
 }
-function homeEnt() { const p = C.ent.position; cam.position.x -= p.x; cam.position.z -= p.z; ctl.target.x -= p.x; ctl.target.z -= p.z; if (C.fs) { C.fs.x -= p.x; C.fs.z -= p.z; } p.set(0, 0, 0); C.ent.rotation.set(0, 0, 0); C.prev = null; walkV = 0; }
+function homeEnt() { const p = C.ent.position; cam.position.x -= p.x; cam.position.z -= p.z; ctl.target.x -= p.x; ctl.target.z -= p.z; fS.x -= p.x; fS.z -= p.z; p.set(0, 0, 0); C.ent.rotation.set(0, 0, 0); C.prev = null; walkV = 0; }
 function setHold(k) { sHold = k; sT = 0; sPlay = false; C.stopClip(); homeEnt(); if (sHold && KK().stale) { applyJoints(); refreshLook(); } if (sHold && pressed('#bend')) $('#bend').setAttribute('aria-pressed', false); drawAll(); }
 function selBone(n) { part = n; if (mode === 'skin') recolor(); drawAll(); }
 function setTool(t) { tool = t; for (const b of $('#tools').children) b.setAttribute('aria-pressed', b.dataset.t === t); ring.visible = false; }
@@ -1367,14 +1367,13 @@ function frame() {
 // The camera keeps the model in the same place in the picture wherever it goes: walking off, flying up, knocked away.
 // It follows how far the body has moved from where it stands at rest (so dragging a joint in step 1 does not move the view),
 // eased, slower up and down so a hover's bob still shows.
-const fA = new THREE.Vector3(), fB = new THREE.Vector3(); let fDt = 0; // time gone by since the camera last followed
+const fA = new THREE.Vector3(), fB = new THREE.Vector3(), fS = new THREE.Vector3(); let fDt = 0; // fS: how far the camera has been carried from where it was set; fDt: time gone by since it last followed
 function follow() {
   const dt = fDt; fDt = 0; if (!C || !C.ent) return;
   const b = C.bones[D().body] || C.bones[boneNames()[0]], r = b && C.rest && C.rest[b.name]; fA.copy(C.ent.position);
   if (b && r && b.parent) { C.ent.updateMatrixWorld(true); b.getWorldPosition(fB); fA.add(fB); b.parent.localToWorld(fB.copy(r.p)); fA.sub(fB); }
-  if (!C.fs) { C.fs = fA.clone(); return; }
-  const kx = 1 - Math.exp(-dt * 12), ky = 1 - Math.exp(-dt * 3.5), dx = (fA.x - C.fs.x) * kx, dy = (fA.y - C.fs.y) * ky, dz = (fA.z - C.fs.z) * kx;
-  C.fs.x += dx; C.fs.y += dy; C.fs.z += dz; ctl.target.x += dx; ctl.target.y += dy; ctl.target.z += dz; cam.position.x += dx; cam.position.y += dy; cam.position.z += dz;
+  const kx = 1 - Math.exp(-dt * 12), ky = 1 - Math.exp(-dt * 3.5), dx = (fA.x - fS.x) * kx, dy = (fA.y - fS.y) * ky, dz = (fA.z - fS.z) * kx;
+  fS.x += dx; fS.y += dy; fS.z += dz; ctl.target.x += dx; ctl.target.y += dy; ctl.target.z += dz; cam.position.x += dx; cam.position.y += dy; cam.position.z += dz;
 }
 let noMarks = false, plain = false; // plain: step 3 shows the model alone, no joints or turning rings
 let tPrev = performance.now();
