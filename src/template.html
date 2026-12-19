@@ -1193,7 +1193,7 @@ async function rigOp(op) {
     if (d.length() > 1e-6) { if (K0.unQ && K0.unQ.has(bb)) d.applyQuaternion(bb.parent.getWorldQuaternion(new THREE.Quaternion()).invert()).applyQuaternion(K0.unQ.get(bb)); const B = ed().bones; for (const nm of [op.name, ...descend(bb)]) { const m = B[nm] || [0, 0, 0]; B[nm] = [m[0] + d.x, m[1] + d.y, m[2] + d.z].map(r5); } applyJoints(true); } }
   if (op.op === 'add') selBone(op.name); if (op.op === 'remove') ed().moved = false; drawAll(); save(); return true;
 }
-function homeEnt() { const p = C.ent.position; cam.position.x -= p.x; cam.position.z -= p.z; ctl.target.x -= p.x; ctl.target.z -= p.z; fS.x -= p.x; fS.z -= p.z; p.set(0, 0, 0); C.ent.rotation.set(0, 0, 0); C.prev = null; walkV = 0; }
+function homeEnt() { const p = C.ent.position; cam.position.x -= p.x; cam.position.z -= p.z; ctl.target.x -= p.x; ctl.target.z -= p.z; fS.x -= p.x; fS.z -= p.z; p.set(0, 0, 0); C.ent.rotation.set(0, 0, 0); C.prev = null; walkV = 0; for (const L of C.legs || []) { L.hprev = null; L.swing = false; L.lift = 0; L.over = false; } } // carried back, it stands on its feet where it is put down: they are not left planted where it walked to
 function setHold(k) { sHold = k; sT = 0; sPlay = false; C.stopClip(); homeEnt(); if (sHold && KK().stale) { applyJoints(); refreshLook(); } if (sHold && pressed('#bend')) $('#bend').setAttribute('aria-pressed', false); drawAll(); }
 function selBone(n) { part = n; if (mode === 'skin') recolor(); drawAll(); }
 function setTool(t) { tool = t; for (const b of $('#tools').children) b.setAttribute('aria-pressed', b.dataset.t === t); ring.visible = false; }
@@ -1357,7 +1357,7 @@ function step(dt) { fDt += dt;
   if (walk) { C.ent.rotation.y += dt * 0.25; C.ent.position.x += Math.sin(C.ent.rotation.y) * walkV * dt; C.ent.position.z += Math.cos(C.ent.rotation.y) * walkV * dt; }
   if (c && !c.ragdoll) {
     if (playing) { tNow = Math.min(c.dur, C.clip === c ? C.clipT + dt : tNow + dt); if (tNow >= c.dur - 1e-4) { gap += dt; if (gap > 0.5) { if ($('#rep').getAttribute('aria-pressed') === 'true') { tNow = 0; gap = 0; C.stopClip(); C.play(clipName); } else { playing = false; drawAll(); } } } }
-    else if (walk && tNow < 1e-4) { if (C.clip) C.stopClip(); } // walking with nothing playing: the walk alone, not the action's first frame laid over it
+    else if (tNow < 1e-4 && !c.raw) { if (C.clip) C.stopClip(); } // nothing playing yet: it stands or walks as it does by itself, without the action's first frame (and its planted feet) laid over it
     else { C.rag = null; C.clip = c; C.clipName = clipName; C.clipHold = !!c.hold; C.clipDone = false; C.hold = null; C.clipT = Math.min(tNow, c.dur - 0.002) - dt; }
   } else if (c && c.ragdoll && playing) { tNow += dt; if (tNow > 4 && $('#rep').getAttribute('aria-pressed') === 'true') { tNow = 0; C.stopClip(); C.play(clipName); } }
   C.update(dt); drawDots();
