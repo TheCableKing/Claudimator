@@ -518,7 +518,9 @@ async function removeModel() {
   const skinIds = Object.keys(SKINDOC[d.id] || {}).map((k) => { const [mi, c] = k.split('_'); return d.id + '_m' + mi + '_' + c; }), ex = EXPORTS[d.id];
   try { if (db) { await db.collection('models').doc(d.id).delete(); await db.collection('edits').doc(d.id).delete(); for (const s of skinIds) await db.collection('skin').doc(s).delete(); if (ex) await db.collection('exports').doc(d.id).delete(); }
     if (assets) for (const a of [d.asset, ex && ex.asset]) if (a) await assets.delete(a).catch(() => {});
-    if (browser) await browser.files.del(d.id).catch(() => {}); } catch (e) {}
+    if (browser) await browser.files.del(d.id).catch(() => {});
+    // a copy this browser kept by itself (from a time Claude's storage did not answer) goes too, or the model would come back
+    if (browser && browser !== db) { for (const n of ['models', 'edits', 'exports']) await browser.collection(n).doc(d.id).delete().catch(() => {}); for (const k of skinIds) await browser.collection('skin').doc(k).delete().catch(() => {}); } } catch (e) {}
   if (C) { scene.remove(C.ent); dropHelper(); C = null; } delete SKINDOC[d.id]; delete EXPORTS[d.id]; dropEntry(d); undo.length = 0; lock(false, '');
   if (DATA.creatures.length) await pick(0); else showEmpty();
 }
