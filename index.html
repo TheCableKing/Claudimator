@@ -1071,6 +1071,20 @@ function makeProc(THREE) {
           this._turn(B, a * Math.sin(this.t * 31.7), 0, a * Math.sin(this.t * 23.3 + 1));
           this._shift(B, 0, a * 0.0006 * Math.sin(this.t * 40.1), 0);
         }
+        // crawl: a slug's way of going. The front pushes out while the tail holds its ground, then the tail draws in
+        // while the head holds: a quarter stride each way, and the body is carried so that the held end does not slide
+        if (g.crawl) {
+          const th = frac(this.phase) * 2 * Math.PI,
+            D = (stride / 4) * m,
+            sn = Math.sin(th),
+            G = th < Math.PI / 2 ? sn : th < 1.5 * Math.PI ? 2 - sn : 4 + sn;
+          this._shift(B, 0, 0, D * (G - (2 * th) / Math.PI));
+          for (const n of g.crawl.front || []) this._shift(n, 0, 0, (D * sn) / (g.crawl.front.length || 1));
+          for (const n of g.crawl.back || []) this._shift(n, 0, 0, (-D * sn) / (g.crawl.back.length || 1));
+          const bb = this.bones[B],
+            h = (g.crawl.hump || 0) * sn * m; // short and tall, long and low
+          if (bb) bb.scale.set(bb.scale.x * (1 - h * 0.5), bb.scale.y * (1 - h), bb.scale.z);
+        }
         const bp = cv('$body|pos', null),
           br = cv('$body|rot', null);
         if (bp) this._shift(B, bp[0] * fade, bp[1] * fade, bp[2] * fade);
@@ -2204,7 +2218,10 @@ function spot(kind) {
   }
   recolor(); saveSkin(); drawAll();
 }
-function reskinAll() { const S = ensureSkin(); endGesture(); snapSkin(); endGesture(); $('#status').textContent = 'Working the skin out…'; for (const M of S) { reskin(M, null); flush(M); M.dirty = true; } ed().moved = false; recolor(); saveSkin(); drawAll(); }
+let reskinAsk = 0;
+function reskinAll() {
+  if (!D().uploaded && Date.now() - reskinAsk > 8000) { reskinAsk = Date.now(); $('#status').textContent = 'This model came with a skin made by hand: stiff parts are cut clean. Working it out again swaps that for a soft automatic skin. Press again to do it, or leave it; "Put the skin back as it came" undoes it.'; return; }
+  reskinAsk = 0; const S = ensureSkin(); endGesture(); snapSkin(); endGesture(); $('#status').textContent = 'Working the skin out…'; for (const M of S) { reskin(M, null); flush(M); M.dirty = true; } ed().moved = false; recolor(); saveSkin(); drawAll(); }
 function skinBack() { const S = ensureSkin(); endGesture(); snapSkin(); endGesture(); for (const M of S) { const si = M.o.geometry.attributes.skinIndex, sw = M.o.geometry.attributes.skinWeight; si.array.set(M.sk.si0); sw.array.set(M.sk.sw0); si.needsUpdate = sw.needsUpdate = true; for (let v = 0; v < M.nW; v++) { const i = M.mem[v][0]; let s = 0; for (let k = 0; k < 4; k++) { M.wi[v * 4 + k] = M.sk.si0[i * 4 + k]; s += M.ww[v * 4 + k] = M.sk.sw0[i * 4 + k]; } for (let k = 0; k < 4; k++) M.ww[v * 4 + k] /= s || 1; } M.dirty = true; M.asCame = true; } recolor(); saveSkin(); drawAll(); }
 function clearMarks() { if (!KK().skin) return; for (const M of KK().skin) { M.mark.fill(0); M.marked = 0; } recolor(); drawSpot(); }
 function drawSpot() { const n = KK().skin ? KK().skin.reduce((s, M) => s + M.marked, 0) : 0; $('#spotLab').textContent = n ? 'The marked spot (' + n + ' points). What is wrong with it?' : look === 'tri' ? 'Nothing is marked yet. Use "Mark a bad spot" and rub over the triangles to fix, taking in a few good ones around them.' : 'Nothing is marked yet. Use "Mark a bad spot" and rub over it, taking in a little of the good skin around it.'; for (const id of ['#sMove', '#sSmooth', '#sRedo', '#sPiece', '#sClear', '#sLevel']) $(id).disabled = !n; }
@@ -2287,7 +2304,7 @@ function drawAll() {
   $('#bsizeN').textContent = Math.round(brushR() * 1000) + ' mm'; $('#bstrN').textContent = $('#bstr').value + '%';
   const hc = sHold && sHold !== '$walk' ? D().clips[sHold] : null; $('#sclip').value = sHold; $('#splay').disabled = $('#stime').disabled = !hc; $('#splay').textContent = sPlay ? 'Pause' : 'Play'; $('#bend').disabled = !!sHold; if (hc && document.activeElement !== $('#stime')) $('#stime').value = sT / hc.dur; $('#stimeN').textContent = hc ? sT.toFixed(2) + ' s' : '';
   if (origOn) $('#status').textContent = 'This is the model as it came. Press "As it came" again to go back to your version.';
-  else if (mode === 'skin') { drawSpot(); $('#status').textContent = ed().moved ? 'You moved joints. Press "Work the skin out again for these joints" so the skin fits them.' : ''; } else if (C) $('#status').textContent = '';
+  else if (mode === 'skin') { drawSpot(); $('#status').textContent = !ed().moved ? '' : D().uploaded ? 'You moved joints. Press "Work the skin out again for these joints" so the skin fits them.' : 'You moved joints. This skin was made by hand and still follows them; paint any spot that looks wrong. Leave a note and the skin gets remade around your joints.'; } else if (C) $('#status').textContent = '';
 }
 function seek(t, light) { const c = clip(); playing = false; tNow = Math.max(0, Math.min(c ? c.dur : 0, t)); if (light) { placeHead(); drawSliders(); } else drawAll(); }
 // look at the model as it came (joints, pose and skin), then go back to your version
@@ -3738,7 +3755,7 @@ function loop(now) { const dt = Math.min(0.05, (now - tPrev) / 1000); tPrev = no
 
 // ---- saving: one record per creature holding only what was changed; changed skin goes in its own records ----
 let db = null, saveT = null, skinT = null;
-const record = (id) => { const i = DATA.creatures.findIndex((c) => c.id === id), d = DATA.creatures[i], e = EDIT[id] || { dirty: {}, bones: {}, pose: {}, note: '' }, clips = {}; for (const k in e.dirty) if (d.clips[k]) clips[k] = d.clips[k]; return { clips: JSON.stringify(clips), actions: JSON.stringify((d.actions || []).filter((a) => clips[a[0]] && !ORIG.creatures[i].clips[a[0]])), bones: JSON.stringify(e.bones), pose: JSON.stringify(e.pose || {}), rig: JSON.stringify(e.rig || []), note: e.note || '', made: d.made || 0, at: Date.now() }; };
+const record = (id) => { const i = DATA.creatures.findIndex((c) => c.id === id), d = DATA.creatures[i], e = EDIT[id] || { dirty: {}, bones: {}, pose: {}, note: '' }, clips = {}; for (const k in e.dirty) if (d.clips[k]) clips[k] = d.clips[k]; return { clips: JSON.stringify(clips), actions: JSON.stringify((d.actions || []).filter((a) => clips[a[0]] && !ORIG.creatures[i].clips[a[0]])), bones: JSON.stringify(e.bones), pose: JSON.stringify(e.pose || {}), rig: JSON.stringify(e.rig || []), note: e.note || '', made: d.made || 0, rev: d.rev || 0, at: Date.now() }; };
 const said = (t) => { $('#saved').textContent = t; };
 function save(now) {
   const id = D().id; clearTimeout(saveT); drawSliders();
@@ -3760,17 +3777,18 @@ function saveSkin(now) {
   const K = KK(); clearTimeout(skinT); drawSliders(); if (!db) said(savedText()); else said('Saving…');
   skinT = setTimeout(() => { skinT = null; storeSkin(K); }, now ? 0 : 1200);
 }
+const revOf = (id) => { const c = DATA.creatures.find((x) => x.id === id); return (c && c.rev) || 0; };
 async function storeSkin(K) {
   if (!K || !K.skin) return; const at = Date.now();
   try { for (let mi = 0; mi < K.skin.length; mi++) { const M = K.skin[mi]; if (!M.dirty) continue; M.dirty = false; const p = M.asCame ? { n: M.n, enc: 'none', bones: '[]', parts: [] } : await packSkin(M); M.asCame = false; K.packed[mi] = p;
-      for (let c = 0; c < Math.max(1, p.parts.length); c++) { const doc = { id: K.id, mesh: mi, part: c, of: p.parts.length, n: p.n, iw: p.iw || 1, enc: p.enc, bones: c ? '' : p.bones, gz: p.parts[c] || '', at }; (SKINDOC[K.id] = SKINDOC[K.id] || {})[mi + '_' + c] = doc; if (db) await db.collection('skin').doc(K.id + '_m' + mi + '_' + c).set(doc); } }
+      for (let c = 0; c < Math.max(1, p.parts.length); c++) { const doc = { id: K.id, rev: revOf(K.id), mesh: mi, part: c, of: p.parts.length, n: p.n, iw: p.iw || 1, enc: p.enc, bones: c ? '' : p.bones, gz: p.parts[c] || '', at }; (SKINDOC[K.id] = SKINDOC[K.id] || {})[mi + '_' + c] = doc; if (db) await db.collection('skin').doc(K.id + '_m' + mi + '_' + c).set(doc); } }
     if (db) said(savedText()); } catch (e) { said('Could not save the skin: ' + ((e && e.message) || 'error')); }
 }
 // skin saved earlier goes straight onto the model when it loads
 async function loadSkin(K) {
   const docs = SKINDOC[K.id]; if (!docs) return;
   for (let mi = 0; mi < K.base.skins.length; mi++) {
-    const d0 = docs[mi + '_0']; if (!d0 || !d0.of) continue; const o = K.base.skins[mi].o, si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight; if (d0.n !== si.count) continue;
+    const d0 = docs[mi + '_0']; if (!d0 || !d0.of || (d0.rev || 0) !== revOf(K.id)) continue; const o = K.base.skins[mi].o, si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight; if (d0.n !== si.count) continue;
     try { let txt = ''; for (let c = 0; c < d0.of; c++) { const dc = docs[mi + '_' + c]; if (!dc || dc.at !== d0.at) throw new Error('part missing'); txt += dc.gz; }
       const raw = d0.enc === 'gzip' ? await pipe(unb64(txt), DecompressionStream) : unb64(txt), iw = d0.iw === 2 ? 2 : 1, st = 4 * iw + 4; if (raw.length !== d0.n * st) throw new Error('size');
       const names = JSON.parse(d0.bones), mine = o.skeleton.bones.map(bname), map = names.map((n) => mine.indexOf(n));
@@ -3784,7 +3802,8 @@ addEventListener('pagehide', () => { if (db && cur >= 0 && saveT) { clearTimeout
 document.addEventListener('visibilitychange', () => { if (document.hidden && db && cur >= 0) { if (saveT) save(true); if (skinT) saveSkin(true); } });
 function load(id, r) {
   const i = DATA.creatures.findIndex((c) => c.id === id); if (i < 0) return; const d = DATA.creatures[i];
-  if ((r.made || 0) !== (d.made || 0)) return; // saved for an earlier skeleton of this creature: its joints and keys no longer fit
+  if ((r.made || 0) !== (d.made || 0) || (r.rev || 0) !== (d.rev || 0)) return; // (rev: the creature was remade since; the saved edits stay stored but are left out)
+  // saved for an earlier skeleton of this creature: its joints and keys no longer fit
   const e = EDIT[id] || (EDIT[id] = { dirty: {}, bones: {}, note: '' });
   try { const clips = JSON.parse(r.clips || '{}'); for (const k in clips) { d.clips[k] = clips[k]; e.dirty[k] = true; } for (const a of JSON.parse(r.actions || '[]')) if (!(d.actions || []).some((x) => x[0] === a[0])) (d.actions = d.actions || []).push(a); e.bones = JSON.parse(r.bones || '{}'); e.pose = JSON.parse(r.pose || '{}'); e.rig = JSON.parse(r.rig || '[]'); e.note = r.note || ''; } catch (err) {}
 }

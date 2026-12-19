@@ -878,6 +878,20 @@ export function makeProc(THREE) {
           this._turn(B, a * Math.sin(this.t * 31.7), 0, a * Math.sin(this.t * 23.3 + 1));
           this._shift(B, 0, a * 0.0006 * Math.sin(this.t * 40.1), 0);
         }
+        // crawl: a slug's way of going. The front pushes out while the tail holds its ground, then the tail draws in
+        // while the head holds: a quarter stride each way, and the body is carried so that the held end does not slide
+        if (g.crawl) {
+          const th = frac(this.phase) * 2 * Math.PI,
+            D = (stride / 4) * m,
+            sn = Math.sin(th),
+            G = th < Math.PI / 2 ? sn : th < 1.5 * Math.PI ? 2 - sn : 4 + sn;
+          this._shift(B, 0, 0, D * (G - (2 * th) / Math.PI));
+          for (const n of g.crawl.front || []) this._shift(n, 0, 0, (D * sn) / (g.crawl.front.length || 1));
+          for (const n of g.crawl.back || []) this._shift(n, 0, 0, (-D * sn) / (g.crawl.back.length || 1));
+          const bb = this.bones[B],
+            h = (g.crawl.hump || 0) * sn * m; // short and tall, long and low
+          if (bb) bb.scale.set(bb.scale.x * (1 - h * 0.5), bb.scale.y * (1 - h), bb.scale.z);
+        }
         const bp = cv('$body|pos', null),
           br = cv('$body|rot', null);
         if (bp) this._shift(B, bp[0] * fade, bp[1] * fade, bp[2] * fade);
