@@ -769,6 +769,25 @@ export function makeProc(THREE) {
         moving = sp > (g.minSpeed || 0.01) && this.gaitOn;
       this.moving += ((moving ? 1 : 0) - this.moving) * Math.min(1, dt * 6);
       if (moving) this.phase += (sp / stride) * dt;
+      // surge: it does not travel evenly. In each stride the body stands, is thrown most of the way, then creeps up the
+      // rest, around the even path it is carried along; the feet keep to the even path, so one lands just ahead of the throw.
+      let surge = 0,
+        thrown = 0;
+      if (g.surge) {
+        const u = frac(this.phase),
+          a = g.surge.at,
+          b = g.surge.to,
+          k = g.surge.part;
+        const d = u < a ? 0 : u < b ? k * ease((u - a) / (b - a)) : k + (1 - k) * ease((u - b) / (1 - b));
+        // only while it is being carried along: a stance that follows the hips would otherwise keep the throw going by itself
+        const on = Math.min(this.moving, this.going == null ? 1 : this.going);
+        surge = (d - u + (g.surge.bias || 0)) * stride * on;
+        // how far into the throw it is: up as it goes, held a moment, then back as it rights itself
+        const h = g.surge.hold || 0.05,
+          r = g.surge.back || 0.35;
+        thrown =
+          (u < a ? 0 : u < b ? ease((u - a) / (b - a)) : u < b + h ? 1 : 1 - ease(Math.min(1, (u - b - h) / r))) * on;
+      }
       let lift = 0;
       const lean = T4.set(0, 0, 0);
       let anySwing = null;
@@ -830,9 +849,9 @@ export function makeProc(THREE) {
       // lurch: the body is thrown forward and down as a named leg reaches (how hard per leg), then hauls itself back up
       let lurch = 0;
       if (g.lurch) {
-        let want = 0;
+        let want = g.lurch.thrown ? thrown : 0; // with the surge, or as a named leg reaches
         for (const L of this.legs)
-          if (L.swing) want = Math.max(want, (g.lurch.legs[L.name] || 0) * clamp(L.s, 0, 1) ** 2);
+          if (L.swing) want = Math.max(want, ((g.lurch.legs || {})[L.name] || 0) * clamp(L.s, 0, 1) ** 2);
         const k = want > (this.lurch || 0) ? g.lurch.fall || 30 : g.lurch.rise || 4;
         lurch = this.lurch = (this.lurch || 0) + (want - (this.lurch || 0)) * Math.min(1, k * dt);
       }
@@ -842,7 +861,7 @@ export function makeProc(THREE) {
           B,
           -lean.x * (g.leanShift || 0),
           (g.drop || 0) * (g.dropGoing ? this.going || 0 : 1) + bob + this.thump - lurch * ((g.lurch || 0).drop || 0), // dropGoing: it sinks into its stride only while it walks
-          -lean.z * (g.leanShift || 0) * 0.6 + lurch * ((g.lurch || 0).shift || 0)
+          -lean.z * (g.leanShift || 0) * 0.6 + lurch * ((g.lurch || 0).shift || 0) + surge
         );
         this._turn(
           B,
