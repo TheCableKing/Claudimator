@@ -1216,7 +1216,7 @@ $('#bone').onchange = () => selBone($('#bone').value); $('#bone2').onchange = ()
 $('#clip').onchange = () => { clipName = $('#clip').value; tNow = 0; playing = false; C.stopClip(); drawAll(); };
 $('#play').onclick = () => { const c = clip(); playing = !playing; if (playing) { if (tNow >= c.dur - 0.02 || c.ragdoll) tNow = 0; C.stopClip(); C.play(clipName); C.clipT = tNow; gap = 0; } else if (c.ragdoll) { C.stopClip(); tNow = 0; } drawAll(); };
 const tog = (id, fn) => { $(id).onclick = () => { const on = $(id).getAttribute('aria-pressed') !== 'true'; $(id).setAttribute('aria-pressed', on); fn && fn(on); }; };
-tog('#rep'); tog('#slow'); tog('#walk', (on) => { if (!on) { C.ent.position.set(0, 0, 0); C.prev = null; } });
+tog('#rep'); tog('#slow'); tog('#walk', (on) => { if (!on) homeEnt(); }); // back to the start, and the camera comes with it
 tog('#mirror', drawSel); tog('#limb'); tog('#ghost', refreshLook); tog('#bend', () => { bendT = 0; }); tog('#pmirror');
 $('#vFront').onclick = () => view([0, 0.05, 1]); $('#vSide').onclick = () => view([1, 0.05, 0]); $('#vTop').onclick = () => view([0, 1, 0.02]);
 for (const b of $('#tools').children) b.onclick = () => setTool(b.dataset.t);
