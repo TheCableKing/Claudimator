@@ -1897,7 +1897,7 @@ function loopPose() { const c = clip(); if (!c || c.ragdoll) return; endGesture(
 // ---- step 1: joints ----
 const descend = (b, out = []) => { for (const c of b.children) if (c.isBone) { out.push(bname(c)); descend(c, out); } return out; };
 function mirrorOf(n) {
-  const K = KK(); if (n in K.mir) return K.mir[n];
+  const K = KK(); if (n in K.mir) return K.mir[n]; if (!C.bones[n]) return null; // a name this model has no bone for
   // by name first (FL/FR, _l/_r, left/right), since a lopsided body has no exact mirror place; then by place
   let hit = null; const has = (x) => x !== n && C.bones[x] && C.bones[x].isBone;
   for (const [a, z] of [['left', 'right'], ['Left', 'Right'], ['LEFT', 'RIGHT']]) for (const [x, y] of [[a, z], [z, a]]) if (!hit && n.includes(x) && has(n.replace(x, y))) hit = n.replace(x, y);
@@ -1919,6 +1919,7 @@ function moveJoint(n, dx, dy, dz) {
 // pose a part: turn (degrees, same axes as the actions) and move (meters); its mirror twin takes the mirrored pose
 const r5 = (x) => Math.round(x * 1e5) / 1e5;
 function setPose(n, r, p) {
+  if (!C.bones[n]) return;
   const P2 = ed().pose, put = (nm, rr, pp) => { rr = rr.map(r5); pp = pp.map(r5); if (rr.some(Boolean) || pp.some(Boolean)) P2[nm] = { r: rr, p: pp }; else delete P2[nm]; };
   put(n, r, p); const mn = pressed('#mirror') ? mirrorOf(n) : null; if (mn) put(mn, [r[0], -r[1], -r[2]], [-p[0], p[1], p[2]]);
   applyJoints(true); if (mode === 'skin') refreshLook(); drawJoint(); save();
@@ -3620,10 +3621,11 @@ function step(dt) { fDt += dt;
   }
   dt *= sp;
   const walk = $('#walk').getAttribute('aria-pressed') === 'true' && !(C.clip && C.clip.ragdoll);
-  walkV += ((walk ? d.speed * 0.8 : 0) - walkV) * Math.min(1, dt * 4);
+  walkV += ((walk && C.gaitOn ? d.speed * 0.8 : 0) - walkV) * Math.min(1, dt * (C.gaitOn ? 4 : 12)); // an action that plants the feet stops the walk, as it does in the game
   if (walk) { C.ent.rotation.y += dt * 0.25; C.ent.position.x += Math.sin(C.ent.rotation.y) * walkV * dt; C.ent.position.z += Math.cos(C.ent.rotation.y) * walkV * dt; }
   if (c && !c.ragdoll) {
     if (playing) { tNow = Math.min(c.dur, C.clip === c ? C.clipT + dt : tNow + dt); if (tNow >= c.dur - 1e-4) { gap += dt; if (gap > 0.5) { if ($('#rep').getAttribute('aria-pressed') === 'true') { tNow = 0; gap = 0; C.stopClip(); C.play(clipName); } else { playing = false; drawAll(); } } } }
+    else if (walk && tNow < 1e-4) { if (C.clip) C.stopClip(); } // walking with nothing playing: the walk alone, not the action's first frame laid over it
     else { C.rag = null; C.clip = c; C.clipName = clipName; C.clipHold = !!c.hold; C.clipDone = false; C.hold = null; C.clipT = Math.min(tNow, c.dur - 0.002) - dt; }
   } else if (c && c.ragdoll && playing) { tNow += dt; if (tNow > 4 && $('#rep').getAttribute('aria-pressed') === 'true') { tNow = 0; C.stopClip(); C.play(clipName); } }
   C.update(dt); drawDots();
