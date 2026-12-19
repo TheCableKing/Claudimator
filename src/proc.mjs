@@ -772,8 +772,10 @@ export function makeProc(THREE) {
           const rem = Math.max(0, 1 - L.s) * L.dur,
             hs = L.hv.length();
           const tgt = T1.copy(L.hw).addScaledVector(L.hv, rem);
-          if (moving && hs > 1e-4)
-            tgt.addScaledVector(L.hv, (((1 - sf) * stride) / 2 / sp) * (g.lead == null ? 1 : g.lead));
+          // the foot is set down ahead of where it will be needed. The lead is a fixed reach, so it fades with `this.moving`:
+          // cut off the instant the body stops, a foot in mid-air would jump back by the whole lead in one frame
+          if (hs > 1e-4 && sp > 1e-4 && this.gaitOn)
+            tgt.addScaledVector(L.hv, (((1 - sf) * stride) / 2 / sp) * (g.lead == null ? 1 : g.lead) * this.moving);
           const s = clamp(L.s, 0, 1),
             e = g.snap ? 1 - (1 - s) * (1 - s) : ease(s);
           L.plant.lerpVectors(L.from, tgt, e);
