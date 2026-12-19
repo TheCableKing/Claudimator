@@ -1188,7 +1188,7 @@ async function rigOp(op) {
     if (d.length() > 1e-6) { if (K0.unQ && K0.unQ.has(bb)) d.applyQuaternion(bb.parent.getWorldQuaternion(new THREE.Quaternion()).invert()).applyQuaternion(K0.unQ.get(bb)); const B = ed().bones; for (const nm of [op.name, ...descend(bb)]) { const m = B[nm] || [0, 0, 0]; B[nm] = [m[0] + d.x, m[1] + d.y, m[2] + d.z].map(r5); } applyJoints(true); } }
   if (op.op === 'add') selBone(op.name); if (op.op === 'remove') ed().moved = false; drawAll(); save(); return true;
 }
-function homeEnt() { const p = C.ent.position; cam.position.x -= p.x; cam.position.z -= p.z; ctl.target.x -= p.x; ctl.target.z -= p.z; p.set(0, 0, 0); C.ent.rotation.set(0, 0, 0); C.prev = null; walkV = 0; }
+function homeEnt() { const p = C.ent.position; cam.position.x -= p.x; cam.position.z -= p.z; ctl.target.x -= p.x; ctl.target.z -= p.z; if (C.fs) { C.fs.x -= p.x; C.fs.z -= p.z; } p.set(0, 0, 0); C.ent.rotation.set(0, 0, 0); C.prev = null; walkV = 0; }
 function setHold(k) { sHold = k; sT = 0; sPlay = false; C.stopClip(); homeEnt(); if (sHold && KK().stale) { applyJoints(); refreshLook(); } if (sHold && pressed('#bend')) $('#bend').setAttribute('aria-pressed', false); drawAll(); }
 function selBone(n) { part = n; if (mode === 'skin') recolor(); drawAll(); }
 function setTool(t) { tool = t; for (const b of $('#tools').children) b.setAttribute('aria-pressed', b.dataset.t === t); ring.visible = false; }
@@ -1328,12 +1328,12 @@ function drawDots() {
   const sb = C.bones[part === '$body' ? d.body : part]; pickDot.visible = !!sb; if (sb) { sb.getWorldPosition(v); pickGeo.attributes.position.setXYZ(0, v.x, v.y, v.z); pickGeo.attributes.position.needsUpdate = true; }
   { const O = d.org || [0, 0, 0]; key.target.position.copy(C.ent.position).add(v.set(O[0], O[1], O[2])); key.position.copy(key.target.position).add(v.set(3, 5, 4).multiplyScalar(d.cam[0] * 0.5)); }
 }
-function step(dt) {
+function step(dt) { fDt += dt;
   if (!C) return; const c = clip(), d = D(), sp = $('#slow').getAttribute('aria-pressed') === 'true' ? 0.25 : 1;
   frameNo++;
   if (mode === 'skin' && sHold && !KK().stale) { // the body is held in an action, or walks, while its skin is worked on
     const hc = sHold === '$walk' ? null : d.clips[sHold];
-    if (!hc) { walkV += (d.speed * 0.8 - walkV) * Math.min(1, dt * 4); const dx = Math.sin(C.ent.rotation.y) * walkV * dt, dz = Math.cos(C.ent.rotation.y) * walkV * dt; C.ent.rotation.y += dt * 0.25; C.ent.position.x += dx; C.ent.position.z += dz; ctl.target.x += dx; ctl.target.z += dz; cam.position.x += dx; cam.position.z += dz; if (C.clip) C.stopClip(); }
+    if (!hc) { walkV += (d.speed * 0.8 - walkV) * Math.min(1, dt * 4); const dx = Math.sin(C.ent.rotation.y) * walkV * dt, dz = Math.cos(C.ent.rotation.y) * walkV * dt; C.ent.rotation.y += dt * 0.25; C.ent.position.x += dx; C.ent.position.z += dz; if (C.clip) C.stopClip(); }
     else { if (sPlay) { sT += dt; if (sT > hc.dur + 0.4) sT = 0; $('#stimeN').textContent = Math.min(sT, hc.dur).toFixed(2) + ' s'; if (document.activeElement !== $('#stime')) $('#stime').value = Math.min(sT, hc.dur) / hc.dur; } C.rag = null; C.clip = hc; C.clipName = sHold; C.clipHold = !!hc.hold; C.clipDone = false; C.hold = null; C.clipT = Math.min(sT, hc.dur - 0.002) - dt; }
     C.update(dt); C.ent.updateMatrixWorld(true); drawDots();
     if (hoverEv) { const e = hoverEv; hoverEv = null; showRing(['add', 'sub', 'smooth', 'mark'].includes(tool) && !(tool === 'mark' && look === 'tri') ? hitAt(e) : null); }
@@ -1355,15 +1355,26 @@ function step(dt) {
     else { C.rag = null; C.clip = c; C.clipName = clipName; C.clipHold = !!c.hold; C.clipDone = false; C.hold = null; C.clipT = Math.min(tNow, c.dur - 0.002) - dt; }
   } else if (c && c.ragdoll && playing) { tNow += dt; if (tNow > 4 && $('#rep').getAttribute('aria-pressed') === 'true') { tNow = 0; C.stopClip(); C.play(clipName); } }
   C.update(dt); drawDots();
-  if (walk) { ctl.target.x += Math.sin(C.ent.rotation.y) * walkV * dt; ctl.target.z += Math.cos(C.ent.rotation.y) * walkV * dt; cam.position.x += Math.sin(C.ent.rotation.y) * walkV * dt; cam.position.z += Math.cos(C.ent.rotation.y) * walkV * dt; }
   if (playing) placeHead();
 }
 function frame() {
   const w = $('#stage').clientWidth, h = $('#stage').clientHeight;
   if (renderer.domElement.width !== Math.round(w * renderer.getPixelRatio()) || renderer.domElement.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); placeHead(); }
-  ctl.update(); placeGiz();
+  follow(); ctl.update(); placeGiz();
   if (noMarks || (plain && mode === 'anim')) { const o = [dots, pickDot, helper, giz].filter((x) => x && x.visible); for (const x of o) x.visible = false; renderer.render(scene, cam); for (const x of o) x.visible = true; return; } // pictures of the model alone (checks)
   renderer.render(scene, cam);
+}
+// The camera keeps the model in the same place in the picture wherever it goes: walking off, flying up, knocked away.
+// It follows how far the body has moved from where it stands at rest (so dragging a joint in step 1 does not move the view),
+// eased, slower up and down so a hover's bob still shows.
+const fA = new THREE.Vector3(), fB = new THREE.Vector3(); let fDt = 0; // time gone by since the camera last followed
+function follow() {
+  const dt = fDt; fDt = 0; if (!C || !C.ent) return;
+  const b = C.bones[D().body] || C.bones[boneNames()[0]], r = b && C.rest && C.rest[b.name]; fA.copy(C.ent.position);
+  if (b && r && b.parent) { C.ent.updateMatrixWorld(true); b.getWorldPosition(fB); fA.add(fB); b.parent.localToWorld(fB.copy(r.p)); fA.sub(fB); }
+  if (!C.fs) { C.fs = fA.clone(); return; }
+  const kx = 1 - Math.exp(-dt * 12), ky = 1 - Math.exp(-dt * 3.5), dx = (fA.x - C.fs.x) * kx, dy = (fA.y - C.fs.y) * ky, dz = (fA.z - C.fs.z) * kx;
+  C.fs.x += dx; C.fs.y += dy; C.fs.z += dz; ctl.target.x += dx; ctl.target.y += dy; ctl.target.z += dz; cam.position.x += dx; cam.position.y += dy; cam.position.z += dz;
 }
 let noMarks = false, plain = false; // plain: step 3 shows the model alone, no joints or turning rings
 let tPrev = performance.now();

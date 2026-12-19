@@ -955,7 +955,9 @@ export function makeProc(THREE) {
         const fkU = up.quaternion.clone(),
           fkL = lo.quaternion.clone(),
           fkF = ft.quaternion.clone();
-        if (ikw > 0) {
+        // one leg can be let go by itself ("$ik|<leg name>": 0), so paws lift while the other feet stay planted
+        const lw = ikw * clamp(cv('$ik|' + L.name, 1), 0, 1);
+        if (lw > 0) {
           const a = up.getWorldPosition(v3()),
             t = T3.copy(L.plant);
           t.y += L.lift || 0;
@@ -1000,11 +1002,11 @@ export function makeProc(THREE) {
             this._turn(L.foot, val[0], val[1], val[2], fade);
             ft.updateWorldMatrix(false, true);
           }
-          if (ikw < 1) {
+          if (lw < 1) {
             // (slerpQuaternions writes its first value into the target first, so the target cannot be the second)
-            up.quaternion.copy(fkU.slerp(up.quaternion, ikw));
-            lo.quaternion.copy(fkL.slerp(lo.quaternion, ikw));
-            ft.quaternion.copy(fkF.slerp(ft.quaternion, ikw));
+            up.quaternion.copy(fkU.slerp(up.quaternion, lw));
+            lo.quaternion.copy(fkL.slerp(lo.quaternion, lw));
+            ft.quaternion.copy(fkF.slerp(ft.quaternion, lw));
             up.updateWorldMatrix(false, true);
           }
         }
