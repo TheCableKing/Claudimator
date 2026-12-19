@@ -43,7 +43,7 @@ header .gap { flex:1 1 auto; }
 #head { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--go); pointer-events:none; }
 #tlwrap { position:relative; }
 #panel { background:var(--panel); border-top:1px solid var(--line); padding:10px; padding-bottom:max(10px, env(safe-area-inset-bottom)); max-height:30dvh; overflow-y:auto; }
-.row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px; }
+.row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px; } #meshFixes:not([hidden]) { display:contents; }
 .lab { flex:0 0 100%; color:var(--dim); font-size:12px; margin-bottom:-2px; }
 button.b, select, input[type=text], input[type=number] { padding:8px 10px; min-height:38px; border:1px solid var(--line); border-radius:8px; background:#2f353a; color:var(--ink); font:inherit; }
 button.b { cursor:pointer; } button.b:hover { border-color:#6a747b; }
@@ -136,6 +136,13 @@ textarea { flex:1 1 100%; min-height:56px; padding:8px 10px; border:1px solid va
         <div class="sl"><label for="jy">Up</label><input type="range" id="jy" step="0.5"><input type="number" id="jyn" step="0.5" aria-label="Joint up millimeters"></div>
         <div class="sl"><label for="jz">Forward</label><input type="range" id="jz" step="0.5"><input type="number" id="jzn" step="0.5" aria-label="Joint forward millimeters"></div>
       </div>
+      <div class="row" id="fixRow" hidden><span class="lab">The mesh: find holes, faces turned the wrong way, duplicate points and other faults, and repair them</span>
+        <button class="b" id="meshCheck">Check the mesh</button>
+        <button class="b" id="meshShow" aria-pressed="true" hidden title="Open edges in red, edges shared by three or more triangles in orange">Show the problem edges</button>
+        <span class="note" id="meshMsg" aria-live="polite"></span>
+        <span id="meshFixes" hidden><button class="b" data-k="weld" aria-pressed="true">Merge duplicate points</button><button class="b" data-k="clean" aria-pressed="true">Remove triangles with no area or repeated</button><button class="b" data-k="wind" aria-pressed="true">Turn flipped faces</button><button class="b" data-k="fill" aria-pressed="true">Fill small holes</button><button class="b" data-k="specks" aria-pressed="true">Remove loose specks</button><button class="b" data-k="normals" aria-pressed="true">Fix normals</button></span>
+        <button class="b" id="meshFix" hidden>Repair the mesh</button>
+        <button class="b" id="meshBack" hidden>Put the old mesh back</button></div>
       <div class="row" id="autoRow" hidden><span class="lab">No skeleton yet</span>
         <select id="rigType" aria-label="What kind of body it is"><option value="auto">What it is: work it out from the shape</option><option value="legs">It walks on legs (any number)</option><option value="upright">It stands upright, with arms</option><option value="wings">It flies (wings)</option><option value="float">It floats in the air</option><option value="wheels">It rolls (wheels or a ball)</option><option value="long">It has no limbs (snake, worm, fish, stalk)</option></select>
         <select id="rigLegs" aria-label="How many legs it walks on"><option value="0">Legs: count them for me</option><option value="1">1 leg</option><option value="2">2 legs</option><option value="3">3 legs</option><option value="4">4 legs</option><option value="5">5 legs</option><option value="6">6 legs</option><option value="7">7 legs</option><option value="8">8 legs</option><option value="10">10 legs</option><option value="12">12 legs</option></select>
@@ -476,15 +483,27 @@ const okId = (x) => (typeof x === 'string' && /^[A-Za-z0-9_-]{1,120}$/.test(x) ?
 function newEntry(r) { const d = { id: r.id, name: String(r.name || 'Model').slice(0, 40), uploaded: true, file: String(r.file || 'model.glb').slice(0, 80), size: +r.size || 0, asset: okId(r.asset), where: ['asset', 'browser'].includes(r.where) ? r.where : '', clips: {}, actions: [], speed: 0, cam: [1, 0.4], org: [0, 0, 0] }; DATA.creatures.push(d); ORIG.creatures.push({ id: d.id, clips: {}, actions: [] }); addTab(d); return d; }
 let busy = false;
 function lock(on, text) { busy = on; $('#panel').inert = on || origOn; $('#time').inert = on; $('#panel').style.opacity = on || origOn ? 0.45 : ''; if (text !== undefined) $('#status').textContent = text; }
+// a quick look through the points of every part for numbers that are not numbers
+function brokenNumbers(buf) {
+  try { const { J, bin } = glbParts(buf), dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+    for (const m of J.meshes || []) for (const pr of m.primitives || []) { const a = (J.accessors || [])[pr.attributes && pr.attributes.POSITION]; if (!a || a.componentType !== 5126 || a.bufferView === undefined) continue;
+      const bv = J.bufferViews[a.bufferView], st = bv.byteStride || 12, o = (bv.byteOffset || 0) + (a.byteOffset || 0);
+      for (let i = 0; i < a.count; i++) for (let c = 0; c < 3; c++) { const at = o + i * st + c * 4; if (at + 4 <= bin.length && !Number.isFinite(dv.getFloat32(at, true))) return true; } }
+  } catch (e) {} return false;
+}
 async function addGlb(file) {
   if (busy || !file) return false; const fname = String(file.name || 'model.glb');
   if (!/\.glb$/i.test(fname)) { $('#status').textContent = 'Only .glb files can be added. A .gltf with separate files will not work: export it as one .glb file.'; return false; }
   if (file.size > OPEN_MAX) { $('#status').textContent = fname + ' is ' + mb(file.size) + '. The editor opens files up to ' + mb(OPEN_MAX) + '.'; return false; }
   lock(true, 'Reading ' + fname + '…'); let d = null;
   try {
-    const buf = await file.arrayBuffer(); glbParts(buf); const g = await parseGlb(buf, true);
+    let buf = await file.arrayBuffer(); glbParts(buf);
+    // points with broken numbers (not a number, endless) give the model no size, and it could not open: they are taken out first
+    let gone = 0; if (brokenNumbers(buf)) { const { J, bin } = glbParts(buf.slice(0)), out = repairMesh(J, bin, { weld: false, clean: false, wind: false, fill: false, specks: false, normals: false }); if (out.fixed.partsWritten) { const u8 = glbJoin(out.J, out.bin); buf = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength); gone = out.fixed.brokenPoints; } }
+    const g = await parseGlb(buf, true);
     let id = 'U-' + safeId(fname) + '-' + Math.random().toString(36).slice(2, 6); while (DATA.creatures.some((c) => c.id === id)) id += 'x';
     d = newEntry({ id, name: safeId(fname).replace(/-/g, ' '), file: fname.slice(0, 80), size: buf.byteLength }); d.keepTried = true; BYTES[id] = buf; PARSED[id] = g;
+    if (gone) meshSay('It had ' + nf(gone) + (gone === 1 ? ' point' : ' points') + ' with broken numbers, which would have kept it from opening: they were taken out, with the triangles on them. Check the mesh for anything else.', id);
   } catch (e) { lock(false, 'Could not open ' + fname + ': ' + why(e) + '.'); return false; }
   lock(false); await pick(DATA.creatures.indexOf(d)); if (!cache[d.id]) { dropEntry(d); return false; }
   keepFile(d, file); return true;
@@ -1104,7 +1123,7 @@ function drawJoint() {
   $('#jLab').textContent = pz ? 'Move the part (millimeters; dragging its dot or the arrow keys do this too)' : 'Exact move of the picked joint (millimeters from where it was; arrow keys nudge it too)';
   $('#boneHelp').textContent = pz ? 'Step 1. Pose the part: turn it or move it and its skin comes along, for example a head that should look straight ahead. This is how the body stands from here on, in the Skin and Animate steps too. If the skin creases where it turned, fix that in step 2.' : "Step 1. Drag each joint to where the body really bends. This is the model's skeleton for everything, not for one action. Check from the side too: joints belong inside the body, not on its skin. The skin does not move while you place joints. To turn or move a part with its skin, switch to \"Pose the part\".";
   $('#roleNow').textContent = C.bones[part] && C.bones[part].isBone ? part + ': ' + jobOf(part) : '';
-  const dd = D(), ex = EXPORTS[dd.id]; $('#removeModel').hidden = !dd.uploaded; $('#autoRow').hidden = !(dd.made && boneNames().length <= 1); $('#fileNote').textContent = (dd.uploaded ? dd.file + ', ' + mb(dd.size) + '. ' + (dd.where === 'asset' ? 'Claude can read this file.' : dd.where === 'browser' ? 'Kept in this browser' + (inClaude ? ' only: Claude cannot read it' + (dd.keepNote ? ' (' + dd.keepNote + ')' : '') + '.' : '.') : dd.where === undefined || dd.where === '' ? (dd.keepNote === undefined ? '' : 'Not kept: add it again next time.') : '') + (dd.speed && (dd.legs || []).length ? ' Walking legs found: ' + dd.legs.length + '. Press "While walking" in Animate to see them step.' : dd.speed ? ' It has no walking legs, but it rolls, flies, floats or swims: press "While walking" in Animate to see it move.' : ' No walking legs found. A leg is two bones in a row (thigh, shin) that end near the floor, one left and one right: add the missing joints in Bones and the walk appears by itself.') + (dd.over ? ' Only the first ' + IMPORT_MAX + ' animations can be edited here; the other ' + dd.over + ' are kept as they are in the file you save.' : '') + (dd.left ? ' ' + dd.left + ' animation tracks of the file are not shown here (size changes, shape keys, parts that are not bones). ' + (dd.made ? 'Shape keys are kept in the file you save; moves of whole parts are not.' : 'They are kept in the file you save.') : '') : '') + (ex ? ' Last saved file: ' + ex.file + ', ' + mb(ex.size) + '.' : '');
+  const dd = D(), ex = EXPORTS[dd.id]; $('#removeModel').hidden = !dd.uploaded; $('#fixRow').hidden = !dd.uploaded; drawMesh(); $('#autoRow').hidden = !(dd.made && boneNames().length <= 1); $('#fileNote').textContent = (dd.uploaded ? dd.file + ', ' + mb(dd.size) + '. ' + (dd.where === 'asset' ? 'Claude can read this file.' : dd.where === 'browser' ? 'Kept in this browser' + (inClaude ? ' only: Claude cannot read it' + (dd.keepNote ? ' (' + dd.keepNote + ')' : '') + '.' : '.') : dd.where === undefined || dd.where === '' ? (dd.keepNote === undefined ? '' : 'Not kept: add it again next time.') : '') + (dd.speed && (dd.legs || []).length ? ' Walking legs found: ' + dd.legs.length + '. Press "While walking" in Animate to see them step.' : dd.speed ? ' It has no walking legs, but it rolls, flies, floats or swims: press "While walking" in Animate to see it move.' : ' No walking legs found. A leg is two bones in a row (thigh, shin) that end near the floor, one left and one right: add the missing joints in Bones and the walk appears by itself.') + (dd.over ? ' Only the first ' + IMPORT_MAX + ' animations can be edited here; the other ' + dd.over + ' are kept as they are in the file you save.' : '') + (dd.left ? ' ' + dd.left + ' animation tracks of the file are not shown here (size changes, shape keys, parts that are not bones). ' + (dd.made ? 'Shape keys are kept in the file you save; moves of whole parts are not.' : 'They are kept in the file you save.') : '') : '') + (ex ? ' Last saved file: ' + ex.file + ', ' + mb(ex.size) + '.' : '');
   $('#jreset').disabled = !(pz ? ed().pose[part] : ed().bones[part]); $('#jresetAll').disabled = !Object.keys(ed().bones).length && !Object.keys(ed().pose).length; if (document.activeElement !== $('#note')) $('#note').value = ed().note || '';
 }
 function drawAll() {
@@ -1131,6 +1150,98 @@ async function rebuild() {
 const rigSay = (t) => { $('#rigMsg').textContent = t || ''; };
 // ---- a skeleton made from the shape (tools/editor/shape.mjs) ----
 /*SHAPE*/
+// ---- checking and repairing the mesh (src/repair.mjs) ----
+/*REPAIR*/
+// The mesh is checked from the file itself, and a repair writes a new file that takes the old one's place: the
+// model is loaded again from it. Skin is kept per point, and a repair changes the points, so it is for a mesh with
+// no skin made or painted here yet.
+let meshRep = null, meshLines = null, meshPrev = null; // meshRep: the last check {id, r}; meshPrev: the file before the last repair {id, buf}
+const meshNotes = {}; // what was last said about each model's mesh
+const meshSay = (t, id) => { id = id || (cur >= 0 && D() ? D().id : ''); meshNotes[id] = t || ''; if (cur >= 0 && D() && D().id === id) $('#meshMsg').textContent = t || ''; };
+const nf = (n) => n.toLocaleString('en-US');
+function meshText(r, f) {
+  const out = [], pl = (n, one, many) => nf(n) + ' ' + (n === 1 ? one : many);
+  if (f) {
+    if (f.brokenPoints) out.push('took out ' + pl(f.brokenPoints, 'point', 'points') + ' with broken numbers');
+    if (f.duplicatePoints) out.push('merged ' + pl(f.duplicatePoints, 'duplicate point', 'duplicate points'));
+    if (f.zeroAreaTriangles + f.repeatedTriangles) out.push('removed ' + pl(f.zeroAreaTriangles + f.repeatedTriangles, 'bad triangle', 'bad triangles'));
+    if (f.flippedFaces) out.push('turned ' + pl(f.flippedFaces, 'face', 'faces'));
+    if (f.holesFilled) out.push('filled ' + pl(f.holesFilled, 'hole', 'holes'));
+    if (f.specks) out.push('removed ' + pl(f.specks, 'loose speck', 'loose specks') + ' (' + pl(f.speckTriangles, 'triangle', 'triangles') + ')');
+    if (f.normalsTurned) out.push('fixed ' + pl(f.normalsTurned, 'normal', 'normals'));
+    return out.length ? 'Repaired: ' + out.join(', ') + '.' : 'There was nothing to change.';
+  }
+  if (r.brokenPoints) out.push(pl(r.brokenPoints, 'point', 'points') + ' with broken numbers');
+  if (r.duplicatePoints) out.push(pl(r.duplicatePoints, 'duplicate point', 'duplicate points'));
+  if (r.zeroAreaTriangles) out.push(pl(r.zeroAreaTriangles, 'triangle', 'triangles') + ' with no area');
+  if (r.repeatedTriangles) out.push(pl(r.repeatedTriangles, 'repeated triangle', 'repeated triangles'));
+  if (r.flippedFaces) out.push(pl(r.flippedFaces, 'face', 'faces') + ' turned the wrong way');
+  const holes = r.holesFillable + r.holesLeftOpen;
+  if (holes) out.push(pl(holes, 'hole', 'holes') + (r.holesLeftOpen ? ' (' + (r.holesFillable ? nf(r.holesFillable) + ' small enough to fill, ' : '') + nf(r.holesLeftOpen) + ' too big or too tangled to fill)' : ''));
+  else if (r.openEdges) out.push(pl(r.openEdges, 'open edge', 'open edges'));
+  if (r.specks) out.push(pl(r.specks, 'loose speck', 'loose specks') + ' (' + pl(r.speckTriangles, 'triangle', 'triangles') + ')');
+  if (r.normalsTurned) out.push(pl(r.normalsTurned, 'normal', 'normals') + ' pointing the wrong way');
+  let t = out.length ? 'Found ' + out.join(', ') + '.' : 'No faults to repair.';
+  if (r.badEdges) t += ' ' + pl(r.badEdges, 'edge is', 'edges are') + ' shared by three or more triangles (orange): repair leaves them, because separating them needs a remesh.';
+  const sk = Object.entries(r.skipped || {});
+  if (sk.length) t += ' Not checked: ' + sk.map(([k, n]) => pl(n, 'part', 'parts') + ' ' + k).join(', ') + '.';
+  return t;
+}
+const meshFixable = (r) => !!r && !!(r.brokenPoints || r.duplicatePoints || r.zeroAreaTriangles || r.repeatedTriangles || r.flippedFaces || r.holesFillable || r.specks || r.normalsTurned);
+function dropMeshLines() { if (!meshLines) return; meshLines.removeFromParent(); meshLines.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); meshLines = null; }
+function drawMesh() {
+  const d = D(), mine = !!meshRep && meshRep.id === d.id, r = mine ? meshRep.r : null;
+  $('#meshMsg').textContent = meshNotes[d.id] || '';
+  $('#meshShow').hidden = !(r && (r.lines.open.length || r.lines.bad.length));
+  $('#meshFixes').hidden = $('#meshFix').hidden = !meshFixable(r);
+  $('#meshBack').hidden = !(meshPrev && meshPrev.id === d.id);
+  if (meshLines) meshLines.visible = !!(mine && mode === 'bone' && pressed('#meshShow') && KK() && meshLines.parent === KK().model);
+}
+async function meshCheck() {
+  if (busy || origOn || !C) return null; const d = D(); if (!d.uploaded) return null;
+  lock(true, 'Checking the mesh…'); await new Promise((res) => setTimeout(res, 30)); let r = null;
+  try { const buf = await getBytes(d), { J, bin } = glbParts(buf), t0 = performance.now(); r = checkMesh(J, bin); r.ms = performance.now() - t0; }
+  catch (e) { lock(false, ''); meshSay('The mesh could not be checked: ' + why(e) + '.'); return null; }
+  lock(false, ''); meshRep = { id: d.id, r }; dropMeshLines();
+  const g = new THREE.Group(); g.name = 'mesh problems';
+  for (const [arr, col] of [[r.lines.open, 0xff4040], [r.lines.bad, 0xffa020]]) {
+    if (!arr.length) continue; const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    const l = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true })); l.renderOrder = 14; g.add(l);
+  }
+  KK().model.add(g); meshLines = g;
+  meshSay('Checked ' + nf(r.triangles) + ' triangles in ' + (r.ms / 1000).toFixed(1) + ' s. ' + meshText(r)); drawAll(); return r;
+}
+// the model is loaded again from new bytes (a repair, or the file from before it), and the file is kept again
+async function meshSwap(d, buf, g) {
+  const old = d.asset, i = DATA.creatures.indexOf(d); BYTES[d.id] = buf; PARSED[d.id] = g; d.size = buf.byteLength; d.ready = false;
+  ORIG.creatures[i] = { id: d.id, clips: {}, actions: [] };
+  if (C) { scene.remove(C.ent); dropHelper(); C = null; } meshLines = null; disposeK(cache[d.id]); delete cache[d.id];
+  await pick(i, true); d.asset = ''; d.where = ''; await keepFile(d);
+  if (old && old !== d.asset && assets) assets.delete(old).catch(() => {});
+}
+const skinHere = (d) => (d.made && boneNames().length > 1) || Object.keys(SKINDOC[d.id] || {}).length > 0 || (KK().skin || []).some((M) => M.dirty);
+async function meshFix() {
+  if (busy || origOn || !C) return null; const d = D(); if (!d.uploaded) return null;
+  if (skinHere(d)) return meshSay('Repair works on the mesh before it has skin made or painted here, because skin is kept for each point and a repair changes the points. Press Undo until the bones and paint are gone (or remove the bones you added), repair, then rig it again.'), null;
+  const opt = {}; for (const b of $('#meshFixes').children) opt[b.dataset.k] = b.getAttribute('aria-pressed') === 'true';
+  lock(true, 'Repairing the mesh…'); await new Promise((res) => setTimeout(res, 30)); let out = null;
+  try {
+    const buf = await getBytes(d), { J, bin } = glbParts(buf.slice(0)); out = repairMesh(J, bin, opt);
+    if (!out.fixed.partsWritten) { lock(false, ''); meshSay(meshText(null, out.fixed)); return out.fixed; }
+    const u8 = glbJoin(out.J, out.bin), nb = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength), g = await parseGlb(nb, true);
+    meshPrev = { id: d.id, buf }; await meshSwap(d, nb, g);
+  } catch (e) { lock(false, ''); meshSay('The mesh could not be repaired: ' + why(e) + '.'); return null; }
+  lock(false, ''); const done = meshText(null, out.fixed); await meshCheck();
+  const again = meshText(meshRep.r); meshSay(done + ' Checked again: ' + again[0].toLowerCase() + again.slice(1) + ' "Put the old mesh back" undoes the repair.'); drawAll(); return out.fixed;
+}
+async function meshBack() {
+  if (busy || origOn || !meshPrev || meshPrev.id !== D().id) return false; const d = D();
+  if (skinHere(d)) return meshSay('The old mesh can only come back before skin is made or painted on the repaired one.'), false;
+  lock(true, 'Putting the old mesh back…');
+  try { const buf = meshPrev.buf, g = await parseGlb(buf, true); meshPrev = null; meshRep = null; await meshSwap(d, buf, g); }
+  catch (e) { lock(false, ''); meshSay('The old mesh could not be put back: ' + why(e) + '.'); return false; }
+  lock(false, ''); meshSay('The mesh is as it was before the repair.'); drawAll(); return true;
+}
 async function autoRig(given) { // given: a ready {kind, joints, notes} (scripted rigs), else the shape is read
   if (busy || origOn || !C) return false; const d = D(), K = KK(), names = boneNames();
   if (!d.made) return rigSay('This model came with a skeleton, so there is nothing to make. Move its joints or add bones instead.'), false;
@@ -1240,6 +1351,7 @@ function addBone(name, parent, pickRole) { if (!C || origOn || !C.bones[parent] 
 $('#addBone').onclick = () => { addBone($('#newName').value.trim(), part, $('#newRole').value).then((ok) => { if (ok) $('#newName').value = ''; }); };
 $('#setRole').onclick = () => { const n = part, v = $('#newRole').value, role = v === 'auto' ? autoRole(bname(C.bones[n].parent)) : v; rigOp({ op: 'role', name: n, role }).then((ok) => { if (ok) rigSay(n + ': ' + jobOf(n)); }); };
 $('#autoRig').onclick = () => autoRig();
+$('#meshCheck').onclick = () => meshCheck(); $('#meshFix').onclick = () => meshFix(); $('#meshBack').onclick = () => meshBack(); tog('#meshShow', () => drawMesh()); for (const b of $('#meshFixes').children) tog('[data-k="' + b.dataset.k + '"]');
 $('#addGlb').onclick = () => $('#glbFile').click();
 $('#glbFile').onchange = () => { const f = $('#glbFile').files[0]; $('#glbFile').value = ''; addGlb(f); };
 { const st = $('#stage'); let depth = 0; const isFile = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
@@ -1457,7 +1569,7 @@ if (db) {
   await firstSnap('models', (id, r) => { if (r && typeof r.id === 'string' && /^U-[A-Za-z0-9-]{1,40}$/.test(r.id) && !DATA.creatures.some((c) => c.id === r.id)) newEntry(r); });
   await Promise.all([firstSnap('edits', load), firstSnap('skin', (id, r) => { if (r && r.id) (SKINDOC[r.id] = SKINDOC[r.id] || {})[r.mesh + '_' + r.part] = r; }), firstSnap('exports', (id, r) => { if (r && typeof r.id === 'string' && DATA.creatures.some((c) => c.id === r.id)) EXPORTS[r.id] = { id: r.id, asset: okId(r.asset), file: String(r.file || '').slice(0, 90), size: +r.size || 0, actions: +r.actions || 0, at: +r.at || 0 }; })]);
 }
-window.__ed = { loadRec: load, marks: (on) => { noMarks = !on; }, autoRig, readShape, shapeNow: (o) => { holdRest(); C.ent.updateMatrixWorld(true); return readShape(surfacePoints(KK(), 60000), boneNames()[0], o || {}); }, cfgNow: () => JSON.parse(JSON.stringify(C.cfg)), info: () => ({ geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, prog: renderer.info.programs.length }), loader, rebuildC: () => { applyJoints(); return C; }, pick, addGlb, buildGlb, saveGlb, jobOf, removeModel, addBone, glbParts, EXPORTS, BYTES, get busy() { return busy; }, get db() { return db; }, get inClaude() { return inClaude; }, step: (dt, n = 1) => { for (let i = 0; i < n; i++) step(dt); frame(); }, manual: (on) => { manual = on; }, get C() { return C; }, get mode() { return mode; }, EDIT, DATA, record, setMode, seek, THREE, cache, cam, K: KK,
+window.__ed = { meshCheck, meshFix, meshBack, get meshRep() { return meshRep; }, loadRec: load, marks: (on) => { noMarks = !on; }, autoRig, readShape, shapeNow: (o) => { holdRest(); C.ent.updateMatrixWorld(true); return readShape(surfacePoints(KK(), 60000), boneNames()[0], o || {}); }, cfgNow: () => JSON.parse(JSON.stringify(C.cfg)), info: () => ({ geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, prog: renderer.info.programs.length }), loader, rebuildC: () => { applyJoints(); return C; }, pick, addGlb, buildGlb, saveGlb, jobOf, removeModel, addBone, glbParts, EXPORTS, BYTES, get busy() { return busy; }, get db() { return db; }, get inClaude() { return inClaude; }, step: (dt, n = 1) => { for (let i = 0; i < n; i++) step(dt); frame(); }, manual: (on) => { manual = on; }, get C() { return C; }, get mode() { return mode; }, EDIT, DATA, record, setMode, seek, THREE, cache, cam, K: KK,
   sel: selBone, clip: (n) => { clipName = n; tNow = 0; playing = false; C.stopClip(); drawAll(); }, moveJoint, setPose, showOrig, rigOp, rebuild, ctl, boneNames, mirrorOf, ensureSkin, setHold, copyPose, pastePose, loopPose, giz, get stroke() { return stroke; }, hitAt, domBone, reskinAll, skinBack, spot, setTool, getW, packSkin, undo: () => { endGesture(); doUndo(); }, endGesture, snap,
   flushSaves: () => { if (saveT) save(true); if (skinT) saveSkin(true); } };
 if (DATA.creatures.length) await pick(0); else showEmpty();

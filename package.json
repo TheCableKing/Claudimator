@@ -5,7 +5,7 @@
   "description": "A bone, skin and keyframe editor for GLB models, in one HTML file",
   "scripts": {
     "build": "python3 build.py",
-    "test": "node test/check.cjs"
+    "test": "node test/repair.mjs && node test/check.cjs"
   },
   "devDependencies": {
     "gltf-validator": "^2.0.0-dev.3.10",

@@ -43,7 +43,7 @@ header .gap { flex:1 1 auto; }
 #head { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--go); pointer-events:none; }
 #tlwrap { position:relative; }
 #panel { background:var(--panel); border-top:1px solid var(--line); padding:10px; padding-bottom:max(10px, env(safe-area-inset-bottom)); max-height:30dvh; overflow-y:auto; }
-.row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px; }
+.row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px; } #meshFixes:not([hidden]) { display:contents; }
 .lab { flex:0 0 100%; color:var(--dim); font-size:12px; margin-bottom:-2px; }
 button.b, select, input[type=text], input[type=number] { padding:8px 10px; min-height:38px; border:1px solid var(--line); border-radius:8px; background:#2f353a; color:var(--ink); font:inherit; }
 button.b { cursor:pointer; } button.b:hover { border-color:#6a747b; }
@@ -136,6 +136,13 @@ textarea { flex:1 1 100%; min-height:56px; padding:8px 10px; border:1px solid va
         <div class="sl"><label for="jy">Up</label><input type="range" id="jy" step="0.5"><input type="number" id="jyn" step="0.5" aria-label="Joint up millimeters"></div>
         <div class="sl"><label for="jz">Forward</label><input type="range" id="jz" step="0.5"><input type="number" id="jzn" step="0.5" aria-label="Joint forward millimeters"></div>
       </div>
+      <div class="row" id="fixRow" hidden><span class="lab">The mesh: find holes, faces turned the wrong way, duplicate points and other faults, and repair them</span>
+        <button class="b" id="meshCheck">Check the mesh</button>
+        <button class="b" id="meshShow" aria-pressed="true" hidden title="Open edges in red, edges shared by three or more triangles in orange">Show the problem edges</button>
+        <span class="note" id="meshMsg" aria-live="polite"></span>
+        <span id="meshFixes" hidden><button class="b" data-k="weld" aria-pressed="true">Merge duplicate points</button><button class="b" data-k="clean" aria-pressed="true">Remove triangles with no area or repeated</button><button class="b" data-k="wind" aria-pressed="true">Turn flipped faces</button><button class="b" data-k="fill" aria-pressed="true">Fill small holes</button><button class="b" data-k="specks" aria-pressed="true">Remove loose specks</button><button class="b" data-k="normals" aria-pressed="true">Fix normals</button></span>
+        <button class="b" id="meshFix" hidden>Repair the mesh</button>
+        <button class="b" id="meshBack" hidden>Put the old mesh back</button></div>
       <div class="row" id="autoRow" hidden><span class="lab">No skeleton yet</span>
         <select id="rigType" aria-label="What kind of body it is"><option value="auto">What it is: work it out from the shape</option><option value="legs">It walks on legs (any number)</option><option value="upright">It stands upright, with arms</option><option value="wings">It flies (wings)</option><option value="float">It floats in the air</option><option value="wheels">It rolls (wheels or a ball)</option><option value="long">It has no limbs (snake, worm, fish, stalk)</option></select>
         <select id="rigLegs" aria-label="How many legs it walks on"><option value="0">Legs: count them for me</option><option value="1">1 leg</option><option value="2">2 legs</option><option value="3">3 legs</option><option value="4">4 legs</option><option value="5">5 legs</option><option value="6">6 legs</option><option value="7">7 legs</option><option value="8">8 legs</option><option value="10">10 legs</option><option value="12">12 legs</option></select>
@@ -1802,15 +1809,27 @@ const okId = (x) => (typeof x === 'string' && /^[A-Za-z0-9_-]{1,120}$/.test(x) ?
 function newEntry(r) { const d = { id: r.id, name: String(r.name || 'Model').slice(0, 40), uploaded: true, file: String(r.file || 'model.glb').slice(0, 80), size: +r.size || 0, asset: okId(r.asset), where: ['asset', 'browser'].includes(r.where) ? r.where : '', clips: {}, actions: [], speed: 0, cam: [1, 0.4], org: [0, 0, 0] }; DATA.creatures.push(d); ORIG.creatures.push({ id: d.id, clips: {}, actions: [] }); addTab(d); return d; }
 let busy = false;
 function lock(on, text) { busy = on; $('#panel').inert = on || origOn; $('#time').inert = on; $('#panel').style.opacity = on || origOn ? 0.45 : ''; if (text !== undefined) $('#status').textContent = text; }
+// a quick look through the points of every part for numbers that are not numbers
+function brokenNumbers(buf) {
+  try { const { J, bin } = glbParts(buf), dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+    for (const m of J.meshes || []) for (const pr of m.primitives || []) { const a = (J.accessors || [])[pr.attributes && pr.attributes.POSITION]; if (!a || a.componentType !== 5126 || a.bufferView === undefined) continue;
+      const bv = J.bufferViews[a.bufferView], st = bv.byteStride || 12, o = (bv.byteOffset || 0) + (a.byteOffset || 0);
+      for (let i = 0; i < a.count; i++) for (let c = 0; c < 3; c++) { const at = o + i * st + c * 4; if (at + 4 <= bin.length && !Number.isFinite(dv.getFloat32(at, true))) return true; } }
+  } catch (e) {} return false;
+}
 async function addGlb(file) {
   if (busy || !file) return false; const fname = String(file.name || 'model.glb');
   if (!/\.glb$/i.test(fname)) { $('#status').textContent = 'Only .glb files can be added. A .gltf with separate files will not work: export it as one .glb file.'; return false; }
   if (file.size > OPEN_MAX) { $('#status').textContent = fname + ' is ' + mb(file.size) + '. The editor opens files up to ' + mb(OPEN_MAX) + '.'; return false; }
   lock(true, 'Reading ' + fname + '…'); let d = null;
   try {
-    const buf = await file.arrayBuffer(); glbParts(buf); const g = await parseGlb(buf, true);
+    let buf = await file.arrayBuffer(); glbParts(buf);
+    // points with broken numbers (not a number, endless) give the model no size, and it could not open: they are taken out first
+    let gone = 0; if (brokenNumbers(buf)) { const { J, bin } = glbParts(buf.slice(0)), out = repairMesh(J, bin, { weld: false, clean: false, wind: false, fill: false, specks: false, normals: false }); if (out.fixed.partsWritten) { const u8 = glbJoin(out.J, out.bin); buf = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength); gone = out.fixed.brokenPoints; } }
+    const g = await parseGlb(buf, true);
     let id = 'U-' + safeId(fname) + '-' + Math.random().toString(36).slice(2, 6); while (DATA.creatures.some((c) => c.id === id)) id += 'x';
     d = newEntry({ id, name: safeId(fname).replace(/-/g, ' '), file: fname.slice(0, 80), size: buf.byteLength }); d.keepTried = true; BYTES[id] = buf; PARSED[id] = g;
+    if (gone) meshSay('It had ' + nf(gone) + (gone === 1 ? ' point' : ' points') + ' with broken numbers, which would have kept it from opening: they were taken out, with the triangles on them. Check the mesh for anything else.', id);
   } catch (e) { lock(false, 'Could not open ' + fname + ': ' + why(e) + '.'); return false; }
   lock(false); await pick(DATA.creatures.indexOf(d)); if (!cache[d.id]) { dropEntry(d); return false; }
   keepFile(d, file); return true;
@@ -2430,7 +2449,7 @@ function drawJoint() {
   $('#jLab').textContent = pz ? 'Move the part (millimeters; dragging its dot or the arrow keys do this too)' : 'Exact move of the picked joint (millimeters from where it was; arrow keys nudge it too)';
   $('#boneHelp').textContent = pz ? 'Step 1. Pose the part: turn it or move it and its skin comes along, for example a head that should look straight ahead. This is how the body stands from here on, in the Skin and Animate steps too. If the skin creases where it turned, fix that in step 2.' : "Step 1. Drag each joint to where the body really bends. This is the model's skeleton for everything, not for one action. Check from the side too: joints belong inside the body, not on its skin. The skin does not move while you place joints. To turn or move a part with its skin, switch to \"Pose the part\".";
   $('#roleNow').textContent = C.bones[part] && C.bones[part].isBone ? part + ': ' + jobOf(part) : '';
-  const dd = D(), ex = EXPORTS[dd.id]; $('#removeModel').hidden = !dd.uploaded; $('#autoRow').hidden = !(dd.made && boneNames().length <= 1); $('#fileNote').textContent = (dd.uploaded ? dd.file + ', ' + mb(dd.size) + '. ' + (dd.where === 'asset' ? 'Claude can read this file.' : dd.where === 'browser' ? 'Kept in this browser' + (inClaude ? ' only: Claude cannot read it' + (dd.keepNote ? ' (' + dd.keepNote + ')' : '') + '.' : '.') : dd.where === undefined || dd.where === '' ? (dd.keepNote === undefined ? '' : 'Not kept: add it again next time.') : '') + (dd.speed && (dd.legs || []).length ? ' Walking legs found: ' + dd.legs.length + '. Press "While walking" in Animate to see them step.' : dd.speed ? ' It has no walking legs, but it rolls, flies, floats or swims: press "While walking" in Animate to see it move.' : ' No walking legs found. A leg is two bones in a row (thigh, shin) that end near the floor, one left and one right: add the missing joints in Bones and the walk appears by itself.') + (dd.over ? ' Only the first ' + IMPORT_MAX + ' animations can be edited here; the other ' + dd.over + ' are kept as they are in the file you save.' : '') + (dd.left ? ' ' + dd.left + ' animation tracks of the file are not shown here (size changes, shape keys, parts that are not bones). ' + (dd.made ? 'Shape keys are kept in the file you save; moves of whole parts are not.' : 'They are kept in the file you save.') : '') : '') + (ex ? ' Last saved file: ' + ex.file + ', ' + mb(ex.size) + '.' : '');
+  const dd = D(), ex = EXPORTS[dd.id]; $('#removeModel').hidden = !dd.uploaded; $('#fixRow').hidden = !dd.uploaded; drawMesh(); $('#autoRow').hidden = !(dd.made && boneNames().length <= 1); $('#fileNote').textContent = (dd.uploaded ? dd.file + ', ' + mb(dd.size) + '. ' + (dd.where === 'asset' ? 'Claude can read this file.' : dd.where === 'browser' ? 'Kept in this browser' + (inClaude ? ' only: Claude cannot read it' + (dd.keepNote ? ' (' + dd.keepNote + ')' : '') + '.' : '.') : dd.where === undefined || dd.where === '' ? (dd.keepNote === undefined ? '' : 'Not kept: add it again next time.') : '') + (dd.speed && (dd.legs || []).length ? ' Walking legs found: ' + dd.legs.length + '. Press "While walking" in Animate to see them step.' : dd.speed ? ' It has no walking legs, but it rolls, flies, floats or swims: press "While walking" in Animate to see it move.' : ' No walking legs found. A leg is two bones in a row (thigh, shin) that end near the floor, one left and one right: add the missing joints in Bones and the walk appears by itself.') + (dd.over ? ' Only the first ' + IMPORT_MAX + ' animations can be edited here; the other ' + dd.over + ' are kept as they are in the file you save.' : '') + (dd.left ? ' ' + dd.left + ' animation tracks of the file are not shown here (size changes, shape keys, parts that are not bones). ' + (dd.made ? 'Shape keys are kept in the file you save; moves of whole parts are not.' : 'They are kept in the file you save.') : '') : '') + (ex ? ' Last saved file: ' + ex.file + ', ' + mb(ex.size) + '.' : '');
   $('#jreset').disabled = !(pz ? ed().pose[part] : ed().bones[part]); $('#jresetAll').disabled = !Object.keys(ed().bones).length && !Object.keys(ed().pose).length; if (document.activeElement !== $('#note')) $('#note').value = ed().note || '';
 }
 function drawAll() {
@@ -3628,6 +3647,955 @@ function readShape(pts, rootName, opt = {}) {
   }
 }
 
+// ---- checking and repairing the mesh (src/repair.mjs) ----
+// Checks the meshes of a GLB and repairs what is wrong with them: holes, faces turned the wrong way, duplicate
+// points, triangles with no area or repeated, loose specks, broken numbers and normals. Edges where three or more
+// triangles meet are found and shown but not changed: separating them needs a remesh.
+// It works on the file's own data (the glTF JSON and its binary chunk), so every point that stays keeps its UVs,
+// colors, skin weights and shape keys. No drawing code, no three.js.
+//   checkMesh(J, bin, opt)  -> report (counts, and the open and bad edges as line segments in model space)
+//   repairMesh(J, bin, opt) -> { J, bin, fixed } with the fixed parts written as new data at the end of bin;
+//                              the caller drops the data nothing uses any more.
+// opt: weld, clean (zero-area and repeated triangles), wind (flipped faces), fill (holes), specks, normals: each
+// true unless set to false; holeMax: the longest hole filled, as a share of the model's size (0.15); speckPct: the
+// most triangles a loose speck has, as a share of all (0.01).
+function checkMesh(J, bin, opt) {
+  return meshWork(J, bin, opt || {}, false);
+}
+function repairMesh(J, bin, opt) {
+  return meshWork(J, bin, opt || {}, true);
+}
+function meshWork(J, bin, opt, apply) {
+  const on = k => opt[k] !== false,
+    holeMax = opt.holeMax == null ? 0.15 : opt.holeMax,
+    speckPct = opt.speckPct == null ? 0.01 : opt.speckPct;
+  const CB = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 },
+    NCO = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
+  const bdv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+  const readNum = (dv, o, ct) =>
+    ct === 5126
+      ? dv.getFloat32(o, true)
+      : ct === 5120
+        ? dv.getInt8(o)
+        : ct === 5121
+          ? dv.getUint8(o)
+          : ct === 5122
+            ? dv.getInt16(o, true)
+            : ct === 5123
+              ? dv.getUint16(o, true)
+              : dv.getUint32(o, true);
+  const unNorm = (v, ct) =>
+    ct === 5120 ? Math.max(v / 127, -1) : ct === 5121 ? v / 255 : ct === 5122 ? Math.max(v / 32767, -1) : ct === 5123 ? v / 65535 : v;
+  // every value of an accessor, one element after another with no gaps, sparse values put in
+  const dense = ai => {
+    const a = J.accessors[ai];
+    if (!a || !NCO[a.type] || !CB[a.componentType]) throw new Error('an accessor of the file cannot be read');
+    const comps = NCO[a.type],
+      es = comps * CB[a.componentType],
+      n = a.count,
+      out = new Uint8Array(n * es);
+    if (a.bufferView !== undefined) {
+      const bv = J.bufferViews[a.bufferView];
+      if (!bv || (bv.buffer || 0) !== 0) throw new Error('the file keeps its data in more than one place');
+      const st = bv.byteStride || es,
+        base = (bv.byteOffset || 0) + (a.byteOffset || 0);
+      if (n && base + (n - 1) * st + es > bin.length) throw new Error('an accessor reaches past the end of the file');
+      if (st === es) out.set(bin.subarray(base, base + n * es));
+      else for (let i = 0; i < n; i++) out.set(bin.subarray(base + i * st, base + i * st + es), i * es);
+    }
+    if (a.sparse) {
+      const s = a.sparse,
+        iv = J.bufferViews[s.indices.bufferView],
+        vv = J.bufferViews[s.values.bufferView],
+        ict = s.indices.componentType,
+        ib = (iv.byteOffset || 0) + (s.indices.byteOffset || 0),
+        vb = (vv.byteOffset || 0) + (s.values.byteOffset || 0);
+      for (let k = 0; k < s.count; k++) {
+        const t = readNum(bdv, ib + k * CB[ict], ict);
+        if (t < n) out.set(bin.subarray(vb + k * es, vb + k * es + es), t * es);
+      }
+    }
+    return { u8: out, es, comps, ct: a.componentType, normalized: !!a.normalized, type: a.type };
+  };
+  const floats = d => {
+    const dv = new DataView(d.u8.buffer),
+      n = d.u8.length / d.es,
+      f = new Float64Array(n * d.comps),
+      cb = CB[d.ct];
+    for (let i = 0; i < n; i++)
+      for (let c = 0; c < d.comps; c++) {
+        const v = readNum(dv, i * d.es + c * cb, d.ct);
+        f[i * d.comps + c] = d.normalized ? unNorm(v, d.ct) : v;
+      }
+    return f;
+  };
+
+  // ---- where each mesh sits: the world matrix of the first node that shows it ----
+  const mul = (a, b) => {
+    const o = new Array(16);
+    for (let c = 0; c < 4; c++)
+      for (let r = 0; r < 4; r++) {
+        let s = 0;
+        for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
+        o[c * 4 + r] = s;
+      }
+    return o;
+  };
+  const local = nd => {
+    if (nd.matrix && nd.matrix.length === 16) return nd.matrix.slice();
+    const t = nd.translation || [0, 0, 0],
+      [x, y, z, w] = nd.rotation || [0, 0, 0, 1],
+      s = nd.scale || [1, 1, 1];
+    const x2 = x + x, y2 = y + y, z2 = z + z, xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2;
+    const wx = w * x2, wy = w * y2, wz = w * z2;
+    return [
+      (1 - (yy + zz)) * s[0], (xy + wz) * s[0], (xz - wy) * s[0], 0,
+      (xy - wz) * s[1], (1 - (xx + zz)) * s[1], (yz + wx) * s[1], 0,
+      (xz + wy) * s[2], (yz - wx) * s[2], (1 - (xx + yy)) * s[2], 0,
+      t[0], t[1], t[2], 1
+    ];
+  };
+  const meshAt = new Map(),
+    seen = new Set(),
+    nodes = J.nodes || [];
+  const walk = (i, P) => {
+    if (seen.has(i) || !nodes[i]) return;
+    seen.add(i);
+    const M = mul(P, local(nodes[i]));
+    if (nodes[i].mesh !== undefined && !meshAt.has(nodes[i].mesh)) meshAt.set(nodes[i].mesh, M);
+    for (const c of nodes[i].children || []) walk(c, M);
+  };
+  const sc = (J.scenes || [])[J.scene || 0];
+  for (const i of (sc && sc.nodes) || []) walk(i, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+  // ---- read every triangle part ----
+  const prims = [],
+    skipped = {};
+  const skip = why => (skipped[why] = (skipped[why] || 0) + 1);
+  for (const [mi, M] of meshAt) {
+    const mesh = (J.meshes || [])[mi];
+    if (!mesh) continue;
+    (mesh.primitives || []).forEach((pr, pi) => {
+      if (pr.extensions && (pr.extensions.KHR_draco_mesh_compression || pr.extensions.EXT_meshopt_compression))
+        return skip('compressed');
+      if ((pr.mode == null ? 4 : pr.mode) !== 4) return skip('not made of separate triangles');
+      if (!pr.attributes || pr.attributes.POSITION === undefined) return skip('no points');
+      const pos = dense(pr.attributes.POSITION),
+        P = floats(pos),
+        n = P.length / 3;
+      let idx;
+      if (pr.indices !== undefined) {
+        const di = dense(pr.indices),
+          dv = new DataView(di.u8.buffer);
+        idx = new Uint32Array(di.u8.length / di.es);
+        for (let k = 0; k < idx.length; k++) idx[k] = readNum(dv, k * di.es, di.ct);
+      } else {
+        idx = new Uint32Array(n);
+        for (let k = 0; k < n; k++) idx[k] = k;
+      }
+      if (idx.length % 3) idx = idx.subarray(0, idx.length - (idx.length % 3));
+      const attrs = {};
+      for (const k in pr.attributes) attrs[k] = dense(pr.attributes[k]);
+      const targets = (pr.targets || []).map(t => {
+        const o = {};
+        for (const k in t) o[k] = dense(t[k]);
+        return o;
+      });
+      const Wp = new Float64Array(n * 3);
+      for (let v = 0; v < n; v++) {
+        const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
+        Wp[v * 3] = M[0] * x + M[4] * y + M[8] * z + M[12];
+        Wp[v * 3 + 1] = M[1] * x + M[5] * y + M[9] * z + M[13];
+        Wp[v * 3 + 2] = M[2] * x + M[6] * y + M[10] * z + M[14];
+      }
+      prims.push({ mi, pi, pr, P, Wp, n, idx, attrs, targets, changed: false });
+    });
+  }
+
+  // ---- the size of the model, and points with broken numbers ----
+  let lo = [Infinity, Infinity, Infinity],
+    hi = [-Infinity, -Infinity, -Infinity],
+    brokenPts = 0;
+  for (const p of prims) {
+    p.bad = new Uint8Array(p.n);
+    for (let v = 0; v < p.n; v++) {
+      let ok = true;
+      for (let c = 0; c < 3; c++) if (!Number.isFinite(p.P[v * 3 + c]) || !Number.isFinite(p.Wp[v * 3 + c])) ok = false;
+      if (!ok) {
+        p.bad[v] = 1;
+        brokenPts++;
+        continue;
+      }
+      for (let c = 0; c < 3; c++) {
+        lo[c] = Math.min(lo[c], p.Wp[v * 3 + c]);
+        hi[c] = Math.max(hi[c], p.Wp[v * 3 + c]);
+      }
+    }
+  }
+  const diag = Number.isFinite(lo[0]) ? Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1 : 1,
+    tol = diag * 1e-6;
+
+  // ---- points that are the same in every way (weld), and points at the same place (for how triangles join) ----
+  const sameBytes = (p, v, w) => {
+    for (const k in p.attrs) {
+      const a = p.attrs[k], es = a.es;
+      for (let i = 0; i < es; i++) if (a.u8[v * es + i] !== a.u8[w * es + i]) return false;
+    }
+    for (const t of p.targets)
+      for (const k in t) {
+        const a = t[k], es = a.es;
+        for (let i = 0; i < es; i++) if (a.u8[v * es + i] !== a.u8[w * es + i]) return false;
+      }
+    return true;
+  };
+  const hashOf = (p, v) => {
+    let h = 2166136261;
+    const eat = a => {
+      const es = a.es;
+      for (let i = v * es, e = i + es; i < e; i++) h = Math.imul(h ^ a.u8[i], 16777619);
+    };
+    for (const k in p.attrs) eat(p.attrs[k]);
+    for (const t of p.targets) for (const k in t) eat(t[k]);
+    return h >>> 0;
+  };
+  const posId = new Map();
+  let NP = 0,
+    dupPts = 0;
+  for (const p of prims) {
+    p.rep = new Uint32Array(p.n);
+    p.pid = new Int32Array(p.n).fill(-1);
+    const byHash = new Map();
+    for (let v = 0; v < p.n; v++) {
+      p.rep[v] = v;
+      if (p.bad[v]) continue;
+      const q = Math.round(p.Wp[v * 3] / tol) + ',' + Math.round(p.Wp[v * 3 + 1] / tol) + ',' + Math.round(p.Wp[v * 3 + 2] / tol);
+      let id = posId.get(q);
+      if (id === undefined) posId.set(q, (id = NP++));
+      p.pid[v] = id;
+    }
+    // only points some triangle uses count as duplicates
+    const used = new Uint8Array(p.n);
+    for (let k = 0; k < p.idx.length; k++) if (p.idx[k] < p.n) used[p.idx[k]] = 1;
+    for (let v = 0; v < p.n; v++) {
+      if (p.bad[v] || !used[v]) continue;
+      const h = hashOf(p, v),
+        list = byHash.get(h);
+      if (!list) {
+        byHash.set(h, [v]);
+        continue;
+      }
+      const w = list.find(u => sameBytes(p, u, v));
+      if (w === undefined) list.push(v);
+      else {
+        dupPts++;
+        if (on('weld')) p.rep[v] = w;
+      }
+    }
+  }
+
+  // ---- triangles: broken, with no area, repeated ----
+  let T = 0;
+  for (const p of prims) T += p.idx.length / 3;
+  const TP = new Int32Array(T), TV = new Uint32Array(T * 3), TQ = new Int32Array(T * 3), state = new Uint8Array(T); // state: 0 fine, 1 broken, 2 no area, 3 repeated
+  let t = 0,
+    brokenTris = 0,
+    zeroTris = 0,
+    repeatTris = 0;
+  const repeated = new Set(),
+    eps2 = (diag * 1e-7) ** 2;
+  prims.forEach((p, k) => {
+    p.t0 = t;
+    for (let f = 0; f < p.idx.length; f += 3, t++) {
+      TP[t] = k;
+      let broken = false;
+      for (let c = 0; c < 3; c++) {
+        const v = p.idx[f + c];
+        if (v >= p.n || p.bad[v]) {
+          broken = true;
+          TV[t * 3 + c] = 0;
+          TQ[t * 3 + c] = -1;
+        } else {
+          TV[t * 3 + c] = p.rep[v];
+          TQ[t * 3 + c] = p.pid[v];
+        }
+      }
+      if (broken) {
+        state[t] = 1;
+        brokenTris++;
+        continue;
+      }
+      const a = TQ[t * 3], b = TQ[t * 3 + 1], c = TQ[t * 3 + 2];
+      const A = p.idx[f] * 3, B = p.idx[f + 1] * 3, C = p.idx[f + 2] * 3, W = p.Wp;
+      const ux = W[B] - W[A], uy = W[B + 1] - W[A + 1], uz = W[B + 2] - W[A + 2], vx = W[C] - W[A], vy = W[C + 1] - W[A + 1], vz = W[C + 2] - W[A + 2];
+      const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+      if (a === b || b === c || a === c || cx * cx + cy * cy + cz * cz < eps2) {
+        state[t] = 2;
+        zeroTris++;
+        continue;
+      }
+      // the same three corners in the same turn is a repeat; the other turn is the back of a two-sided card, and stays
+      const m = Math.min(a, b, c),
+        key = m === a ? a + ',' + b + ',' + c : m === b ? b + ',' + c + ',' + a : c + ',' + a + ',' + b;
+      if (repeated.has(key)) {
+        state[t] = 3;
+        repeatTris++;
+      } else repeated.add(key);
+    }
+  });
+  const live = tt => state[tt] === 0;
+
+  // ---- edges: how many triangles share each, and which ----
+  const eIdx = new Map(),
+    eCount = [],
+    eT = [],
+    eS = [],
+    adj = new Int32Array(T * 3).fill(-1),
+    same = new Uint8Array(T * 3);
+  for (let tt = 0; tt < T; tt++) {
+    if (!live(tt)) continue;
+    for (let s = 0; s < 3; s++) {
+      const a = TQ[tt * 3 + s], b = TQ[tt * 3 + ((s + 1) % 3)], key = a < b ? a * NP + b : b * NP + a;
+      let e = eIdx.get(key);
+      if (e === undefined) {
+        eIdx.set(key, (e = eCount.length));
+        eCount.push(0);
+        eT.push(tt);
+        eS.push(s);
+      }
+      if (++eCount[e] === 2) {
+        const t1 = eT[e], s1 = eS[e], a1 = TQ[t1 * 3 + s1];
+        adj[t1 * 3 + s1] = tt;
+        adj[tt * 3 + s] = t1;
+        same[t1 * 3 + s1] = same[tt * 3 + s] = a1 === a ? 1 : 0; // both run the edge the same way: one of them is turned
+      } else if (eCount[e] === 3) {
+        const t1 = eT[e], s1 = eS[e], t2 = adj[t1 * 3 + s1];
+        adj[t1 * 3 + s1] = -1;
+        if (t2 >= 0) for (let s2 = 0; s2 < 3; s2++) if (adj[t2 * 3 + s2] === t1) adj[t2 * 3 + s2] = -1;
+      }
+    }
+  }
+  let openEdges = 0,
+    badEdges = 0;
+  for (const c of eCount) {
+    if (c === 1) openEdges++;
+    else if (c >= 3) badEdges++;
+  }
+
+  // ---- pieces: triangles joined through shared points ----
+  const par = new Int32Array(NP);
+  for (let i = 0; i < NP; i++) par[i] = i;
+  const find = x => {
+    while (par[x] !== x) x = par[x] = par[par[x]];
+    return x;
+  };
+  for (let tt = 0; tt < T; tt++)
+    if (live(tt)) {
+      const a = find(TQ[tt * 3]);
+      for (let c = 1; c < 3; c++) {
+        const b = find(TQ[tt * 3 + c]);
+        if (a !== b) par[b] = a;
+      }
+    }
+  const pieceOf = tt => find(TQ[tt * 3]);
+
+  // ---- faces turned the wrong way: across each edge two triangles that share it run it opposite ways ----
+  const flip = new Uint8Array(T),
+    patch = new Int32Array(T).fill(-1);
+  let patches = 0;
+  if (on('wind') || !apply) {
+    const q = new Int32Array(T);
+    for (let s0 = 0; s0 < T; s0++) {
+      if (!live(s0) || patch[s0] >= 0) continue;
+      let h = 0,
+        e = 0,
+        flips = 0;
+      q[e++] = s0;
+      patch[s0] = patches;
+      const members = [];
+      while (h < e) {
+        const tt = q[h++];
+        members.push(tt);
+        if (flip[tt]) flips++;
+        for (let s = 0; s < 3; s++) {
+          const u = adj[tt * 3 + s];
+          if (u < 0 || patch[u] >= 0) continue;
+          patch[u] = patches;
+          flip[u] = flip[tt] ^ same[tt * 3 + s];
+          q[e++] = u;
+        }
+      }
+      if (flips * 2 > members.length) for (const tt of members) flip[tt] ^= 1; // the fewer are the turned ones
+      patches++;
+    }
+    // a closed piece faces out: the volume it holds comes out positive
+    const vol = new Map(),
+      closed = new Map(),
+      pPatch = new Map();
+    for (let tt = 0; tt < T; tt++) {
+      if (!live(tt)) continue;
+      const pc = pieceOf(tt);
+      if (!closed.has(pc)) closed.set(pc, true);
+      for (let s = 0; s < 3; s++) {
+        const a = TQ[tt * 3 + s], b = TQ[tt * 3 + ((s + 1) % 3)];
+        if (eCount[eIdx.get(a < b ? a * NP + b : b * NP + a)] !== 2) closed.set(pc, false);
+      }
+      const pp = pPatch.get(pc);
+      if (pp === undefined) pPatch.set(pc, patch[tt]);
+      else if (pp !== patch[tt]) closed.set(pc, false);
+      const p = prims[TP[tt]], f = (tt - p.t0) * 3, W = p.Wp;
+      const A = p.idx[f] * 3, B = p.idx[f + (flip[tt] ? 2 : 1)] * 3, C = p.idx[f + (flip[tt] ? 1 : 2)] * 3;
+      const v =
+        W[A] * (W[B + 1] * W[C + 2] - W[B + 2] * W[C + 1]) -
+        W[A + 1] * (W[B] * W[C + 2] - W[B + 2] * W[C]) +
+        W[A + 2] * (W[B] * W[C + 1] - W[B + 1] * W[C]);
+      vol.set(pc, (vol.get(pc) || 0) + v);
+    }
+    for (let tt = 0; tt < T; tt++) if (live(tt) && closed.get(pieceOf(tt)) && vol.get(pieceOf(tt)) < 0) flip[tt] ^= 1;
+  }
+  let flipped = 0;
+  for (let tt = 0; tt < T; tt++) if (live(tt) && flip[tt]) flipped++;
+  if (apply && !on('wind')) flip.fill(0);
+
+  // ---- loose specks: a few triangles, small, and away from everything bigger ----
+  const pieces = new Map();
+  for (let tt = 0; tt < T; tt++) {
+    if (!live(tt)) continue;
+    const pc = pieceOf(tt);
+    let r = pieces.get(pc);
+    if (!r) pieces.set(pc, (r = { n: 0, lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] }));
+    r.n++;
+    const p = prims[TP[tt]], f = (tt - p.t0) * 3;
+    for (let c = 0; c < 3; c++) {
+      const v = p.idx[f + c] * 3;
+      for (let d = 0; d < 3; d++) {
+        r.lo[d] = Math.min(r.lo[d], p.Wp[v + d]);
+        r.hi[d] = Math.max(r.hi[d], p.Wp[v + d]);
+      }
+    }
+  }
+  let liveTris = 0;
+  for (const r of pieces.values()) liveTris += r.n;
+  const size = r => Math.hypot(r.hi[0] - r.lo[0], r.hi[1] - r.lo[1], r.hi[2] - r.lo[2]);
+  const small = [...pieces].filter(([, r]) => r.n < Math.max(1, liveTris * speckPct) && size(r) < diag * 0.02),
+    smallSet = new Set(small.map(([pc]) => pc)),
+    big = [...pieces].filter(([pc]) => !smallSet.has(pc)).map(([, r]) => r),
+    specks = new Set();
+  for (const [pc, r] of small) {
+    const g = size(r) + tol;
+    const near = big.some(b => [0, 1, 2].every(d => r.lo[d] - g <= b.hi[d] && r.hi[d] + g >= b.lo[d]));
+    if (!near && big.length) specks.add(pc);
+  }
+  let speckTris = 0;
+  for (const pc of specks) speckTris += pieces.get(pc).n;
+  const dropped = tt => specks.has(pieceOf(tt)) && (on('specks') || !apply);
+
+  // ---- holes: rings of open edges; small ones are closed with new triangles made from the points already there ----
+  const fills = [];
+  let holesFill = 0,
+    holesOpen = 0;
+  {
+    const nextE = new Map(), // a point -> the edges a fill runs from it: [to, tri, corner of from, corner of to]
+      multi = new Set();
+    for (let tt = 0; tt < T; tt++) {
+      if (!live(tt) || dropped(tt)) continue;
+      for (let s = 0; s < 3; s++) {
+        const a = TQ[tt * 3 + s], b = TQ[tt * 3 + ((s + 1) % 3)];
+        if (eCount[eIdx.get(a < b ? a * NP + b : b * NP + a)] !== 1) continue;
+        // the triangle runs from -> to (turned if it is flipped); a fill runs the other way
+        let fc = s, tc = (s + 1) % 3;
+        if (flip[tt]) [fc, tc] = [tc, fc];
+        const from = TQ[tt * 3 + tc], to = TQ[tt * 3 + fc];
+        if (nextE.has(from)) multi.add(from);
+        else nextE.set(from, [to, tt, tc, fc]);
+      }
+    }
+    const done = new Set();
+    for (const [start] of nextE) {
+      if (done.has(start)) continue;
+      const ring = [];
+      let v = start,
+        ok = true;
+      while (true) {
+        if (done.has(v) || multi.has(v)) {
+          ok = ok && v === start && ring.length >= 3;
+          break;
+        }
+        const e = nextE.get(v);
+        if (!e) {
+          ok = false;
+          break;
+        }
+        done.add(v);
+        ring.push(e);
+        v = e[0];
+        if (ring.length > 100000) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok || v !== start) {
+        holesOpen++;
+        continue;
+      }
+      const owner = TP[ring[0][1]],
+        p = prims[owner];
+      const P3 = ring.map(e => {
+        const f = (e[1] - p.t0) * 3,
+          lv = p.idx[f + e[2]];
+        return [p.Wp[lv * 3], p.Wp[lv * 3 + 1], p.Wp[lv * 3 + 2]];
+      });
+      let per = 0;
+      for (let i = 0; i < P3.length; i++) {
+        const a = P3[i], b = P3[(i + 1) % P3.length];
+        per += Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      }
+      if (ring.some(e => TP[e[1]] !== owner) || per > diag * holeMax || ring.length > 200) {
+        holesOpen++;
+        continue;
+      }
+      const tris = earClip(P3);
+      if (!tris) {
+        holesOpen++;
+        continue;
+      }
+      holesFill++;
+      const lv = ring.map(e => TV[e[1] * 3 + e[2]]);
+      for (const [i, j, k] of tris) fills.push([owner, lv[i], lv[j], lv[k]]);
+    }
+  }
+
+  // ---- normals: missing, or pointing into the model ----
+  const finalTris = p => {
+    const out = [],
+      k = prims.indexOf(p);
+    for (let tt = p.t0, e = p.t0 + p.idx.length / 3; tt < e; tt++) {
+      if (state[tt] === 1) continue;
+      if (state[tt] > 1 && on('clean')) continue;
+      if (dropped(tt)) continue;
+      const a = TV[tt * 3], b = TV[tt * 3 + 1], c = TV[tt * 3 + 2];
+      out.push(flip[tt] ? [a, c, b] : [a, b, c]);
+    }
+    if (on('fill') || !apply) for (const f of fills) if (f[0] === k) out.push([f[1], f[2], f[3]]);
+    return out;
+  };
+  let normalsMissing = 0,
+    normalsTurned = 0;
+  for (const p of prims) {
+    const tris = finalTris(p),
+      acc = new Float64Array(p.n * 3),
+      mag = new Float64Array(p.n),
+      P = p.P;
+    for (const [a, b, c] of tris) {
+      const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+      const vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, m = Math.hypot(nx, ny, nz);
+      for (const v of [a, b, c]) {
+        acc[v * 3] += nx;
+        acc[v * 3 + 1] += ny;
+        acc[v * 3 + 2] += nz;
+        mag[v] += m;
+      }
+    }
+    p.tris = tris;
+    const N = p.attrs.NORMAL;
+    // no normals at all is not a fault: viewers draw such a part flat, and a low-poly model is often meant that way
+    if (!N || N.comps !== 3) {
+      normalsMissing++;
+      continue;
+    }
+    const F = floats(N),
+      used = new Uint8Array(p.n);
+    for (const tr of tris) for (const v of tr) used[v] = 1;
+    let any = false;
+    for (let v = 0; v < p.n; v++) {
+      if (!used[v]) continue;
+      const m = Math.hypot(acc[v * 3], acc[v * 3 + 1], acc[v * 3 + 2]);
+      if (!(m > mag[v] * 0.1)) continue; // the faces round it disagree (both sides of a card): leave it
+      const d = F[v * 3] * acc[v * 3] + F[v * 3 + 1] * acc[v * 3 + 1] + F[v * 3 + 2] * acc[v * 3 + 2];
+      const bad = !(Math.hypot(F[v * 3], F[v * 3 + 1], F[v * 3 + 2]) > 0.01) || d < 0;
+      if (!bad) continue;
+      normalsTurned++;
+      any = true;
+      for (let c = 0; c < 3; c++) F[v * 3 + c] = acc[v * 3 + c] / m;
+    }
+    if (any && (on('normals') || !apply)) p.newN = F;
+  }
+
+  // ---- the edges to show: open (red) and shared by three or more (orange) ----
+  const report = {
+    parts: prims.length,
+    skipped,
+    points: prims.reduce((s, p) => s + p.n, 0),
+    triangles: T,
+    brokenPoints: brokenPts,
+    brokenTriangles: brokenTris,
+    duplicatePoints: dupPts,
+    zeroAreaTriangles: zeroTris,
+    repeatedTriangles: repeatTris,
+    flippedFaces: flipped,
+    openEdges,
+    holesFillable: holesFill,
+    holesLeftOpen: holesOpen,
+    badEdges,
+    specks: specks.size,
+    speckTriangles: speckTris,
+    normalsMissing,
+    normalsTurned,
+    size: diag
+  };
+  if (!apply) {
+    const seg = (want, max) => {
+      const out = [];
+      for (let e = 0; e < eCount.length && out.length < max * 6; e++) {
+        if (!want(eCount[e])) continue;
+        const tt = eT[e], s = eS[e], p = prims[TP[tt]], f = (tt - p.t0) * 3;
+        for (const c of [s, (s + 1) % 3]) {
+          const v = p.idx[f + c] * 3;
+          out.push(p.Wp[v], p.Wp[v + 1], p.Wp[v + 2]);
+        }
+      }
+      return new Float32Array(out);
+    };
+    report.lines = { open: seg(c => c === 1, 200000), bad: seg(c => c >= 3, 200000) };
+    return report;
+  }
+
+  // ---- write the parts that changed ----
+  const fixed = {
+    brokenPoints: brokenPts,
+    brokenTriangles: brokenTris,
+    duplicatePoints: on('weld') ? dupPts : 0,
+    zeroAreaTriangles: on('clean') ? zeroTris : 0,
+    repeatedTriangles: on('clean') ? repeatTris : 0,
+    flippedFaces: on('wind') ? flipped : 0,
+    holesFilled: on('fill') ? holesFill : 0,
+    holesLeftOpen: holesOpen,
+    badEdges,
+    specks: on('specks') ? specks.size : 0,
+    speckTriangles: on('specks') ? speckTris : 0,
+    normalsTurned: on('normals') ? normalsTurned : 0,
+    partsWritten: 0
+  };
+  const chunks = [];
+  let off = (bin.length + 3) & ~3;
+  const put = (u8, target, stride) => {
+    const bv = { buffer: 0, byteOffset: off, byteLength: u8.length };
+    if (target) bv.target = target;
+    if (stride) bv.byteStride = stride;
+    chunks.push([off, u8]);
+    off = (off + u8.length + 3) & ~3;
+    return J.bufferViews.push(bv) - 1;
+  };
+  // an attribute written again for the points that stay, each element on a 4-byte step as vertex data must be
+  const writeAttr = (d, keep, name) => {
+    const st = (d.es + 3) & ~3,
+      out = new Uint8Array(keep.length * st);
+    keep.forEach((v, i) => out.set(d.u8.subarray(v * d.es, v * d.es + d.es), i * st));
+    const acc = { bufferView: put(out, 34962, st !== d.es ? st : 0), componentType: d.ct, count: keep.length, type: d.type };
+    if (d.normalized) acc.normalized = true;
+    if (name === 'POSITION') {
+      const dv = new DataView(out.buffer), cb = CB[d.ct], mn = new Array(d.comps).fill(Infinity), mx = new Array(d.comps).fill(-Infinity);
+      for (let i = 0; i < keep.length; i++)
+        for (let c = 0; c < d.comps; c++) {
+          const x = readNum(dv, i * st + c * cb, d.ct);
+          mn[c] = Math.min(mn[c], x);
+          mx[c] = Math.max(mx[c], x);
+        }
+      acc.min = keep.length ? mn : new Array(d.comps).fill(0);
+      acc.max = keep.length ? mx : new Array(d.comps).fill(0);
+    }
+    return J.accessors.push(acc) - 1;
+  };
+  const encodeN = (d, F) => {
+    const out = new Uint8Array(d.u8),
+      dv = new DataView(out.buffer),
+      cb = CB[d.ct],
+      n = out.length / d.es;
+    for (let v = 0; v < n; v++)
+      for (let c = 0; c < 3; c++) {
+        const x = F[v * 3 + c], o = v * d.es + c * cb;
+        if (d.ct === 5126) dv.setFloat32(o, x, true);
+        else if (d.ct === 5120) dv.setInt8(o, Math.round(Math.max(-1, Math.min(1, x)) * 127));
+        else if (d.ct === 5122) dv.setInt16(o, Math.round(Math.max(-1, Math.min(1, x)) * 32767), true);
+        else return null;
+      }
+    return Object.assign({}, d, { u8: out });
+  };
+  prims.forEach(p => {
+    const old = p.idx.length / 3;
+    let changed = p.tris.length !== old || !!p.newN;
+    if (!changed)
+      for (let i = 0; i < old && !changed; i++) {
+        const tr = p.tris[i];
+        if (tr[0] !== p.idx[i * 3] || tr[1] !== p.idx[i * 3 + 1] || tr[2] !== p.idx[i * 3 + 2]) changed = true;
+      }
+    if (!changed) return;
+    fixed.partsWritten++;
+    if (!p.tris.length) return (p.gone = true); // nothing left of it: the part goes
+    const used = new Uint8Array(p.n);
+    for (const tr of p.tris) for (const v of tr) used[v] = 1;
+    const keep = [],
+      map = new Int32Array(p.n).fill(-1);
+    for (let v = 0; v < p.n; v++) if (used[v]) map[v] = keep.push(v) - 1;
+    const attrs = Object.assign({}, p.attrs);
+    if (p.newN) {
+      const N = p.attrs.NORMAL,
+        enc = N && N.comps === 3 ? encodeN(N, p.newN) : null;
+      if (enc) attrs.NORMAL = enc;
+      else {
+        const f = new Float32Array(p.newN),
+          u8 = new Uint8Array(f.buffer);
+        attrs.NORMAL = { u8, es: 12, comps: 3, ct: 5126, normalized: false, type: 'VEC3' };
+      }
+    }
+    const pr = p.pr;
+    for (const name in attrs) pr.attributes[name] = writeAttr(attrs[name], keep, name);
+    if (pr.targets) pr.targets = p.targets.map(t => {
+      const o = {};
+      for (const name in t) o[name] = writeAttr(t[name], keep, name);
+      return o;
+    });
+    const n = p.tris.length * 3,
+      big32 = keep.length > 65535,
+      ix = big32 ? new Uint32Array(n) : new Uint16Array(n);
+    p.tris.forEach((tr, i) => {
+      ix[i * 3] = map[tr[0]];
+      ix[i * 3 + 1] = map[tr[1]];
+      ix[i * 3 + 2] = map[tr[2]];
+    });
+    pr.indices = J.accessors.push({ bufferView: put(new Uint8Array(ix.buffer), 34963), componentType: big32 ? 5125 : 5123, count: n, type: 'SCALAR' }) - 1;
+  });
+  // parts with nothing left go, and so do meshes with no parts left (and what pointed at them)
+  if (prims.some(p => p.gone)) {
+    const goneP = new Set(prims.filter(p => p.gone).map(p => p.pr));
+    for (const m of J.meshes) m.primitives = m.primitives.filter(pr => !goneP.has(pr));
+    const mMap = new Map(),
+      meshes = J.meshes.filter((m, i) => m.primitives.length && (mMap.set(i, mMap.size), true));
+    for (const nd of J.nodes || []) {
+      if (nd.mesh === undefined) continue;
+      if (mMap.has(nd.mesh)) nd.mesh = mMap.get(nd.mesh);
+      else {
+        delete nd.mesh;
+        delete nd.skin;
+        delete nd.weights;
+      }
+    }
+    J.meshes = meshes;
+    if (!meshes.length) delete J.meshes;
+  }
+  const nb = new Uint8Array(off);
+  nb.set(bin, 0);
+  for (const [o, u8] of chunks) nb.set(u8, o);
+  if (J.buffers && J.buffers[0]) J.buffers[0].byteLength = nb.length;
+  return { J, bin: fixed.partsWritten ? dropUnused(J, nb) : nb, fixed, report };
+}
+
+// the data no part of the file points at any more is left out (unless the file uses an extension that may point at
+// data in its own way)
+function dropUnused(J, bin) {
+  const known = /^(KHR_materials_|KHR_texture_transform$|KHR_lights_punctual$|KHR_mesh_quantization$|EXT_texture_webp$|KHR_xmp)/;
+  if ((J.extensionsUsed || []).some(x => !known.test(x)) || (J.buffers || []).length !== 1) return bin;
+  const usedA = new Set(),
+    add = i => Number.isInteger(i) && usedA.add(i);
+  for (const m of J.meshes || [])
+    for (const pr of m.primitives || []) {
+      Object.values(pr.attributes || {}).forEach(add);
+      add(pr.indices);
+      for (const t of pr.targets || []) Object.values(t).forEach(add);
+    }
+  for (const sk of J.skins || []) add(sk.inverseBindMatrices);
+  for (const a of J.animations || []) for (const sm of a.samplers || []) (add(sm.input), add(sm.output));
+  const aMap = new Map();
+  J.accessors = (J.accessors || []).filter((a, i) => usedA.has(i) && (aMap.set(i, aMap.size), true));
+  const A = i => aMap.get(i);
+  for (const m of J.meshes || [])
+    for (const pr of m.primitives || []) {
+      for (const k in pr.attributes || {}) pr.attributes[k] = A(pr.attributes[k]);
+      if (pr.indices !== undefined) pr.indices = A(pr.indices);
+      for (const t of pr.targets || []) for (const k in t) t[k] = A(t[k]);
+    }
+  for (const sk of J.skins || []) if (sk.inverseBindMatrices !== undefined) sk.inverseBindMatrices = A(sk.inverseBindMatrices);
+  for (const a of J.animations || []) for (const sm of a.samplers || []) (sm.input = A(sm.input), sm.output = A(sm.output));
+  const usedV = new Set(),
+    addV = i => Number.isInteger(i) && usedV.add(i);
+  for (const a of J.accessors) {
+    addV(a.bufferView);
+    if (a.sparse) (addV(a.sparse.indices.bufferView), addV(a.sparse.values.bufferView));
+  }
+  for (const im of J.images || []) addV(im.bufferView);
+  const vMap = new Map(),
+    views = (J.bufferViews || []).filter((v, i) => usedV.has(i) && (vMap.set(i, vMap.size), true)),
+    V = i => vMap.get(i);
+  for (const a of J.accessors) {
+    if (a.bufferView !== undefined) a.bufferView = V(a.bufferView);
+    if (a.sparse) (a.sparse.indices.bufferView = V(a.sparse.indices.bufferView), a.sparse.values.bufferView = V(a.sparse.values.bufferView));
+  }
+  for (const im of J.images || []) if (im.bufferView !== undefined) im.bufferView = V(im.bufferView);
+  let off = 0;
+  const at = views.map(v => {
+    off = (off + 3) & ~3;
+    const o = off;
+    off += v.byteLength;
+    return o;
+  });
+  const nb = new Uint8Array((off + 3) & ~3);
+  views.forEach((v, i) => {
+    nb.set(bin.subarray(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength), at[i]);
+    v.byteOffset = at[i];
+  });
+  J.bufferViews = views;
+  J.buffers[0].byteLength = nb.length;
+  return nb;
+}
+
+// a ring of points in space, cut into triangles that keep its turn; null if it folds over itself
+function earClip(P3) {
+  const n = P3.length;
+  let nx = 0, ny = 0, nz = 0;
+  for (let i = 0; i < n; i++) {
+    const a = P3[i], b = P3[(i + 1) % n];
+    nx += (a[1] - b[1]) * (a[2] + b[2]);
+    ny += (a[2] - b[2]) * (a[0] + b[0]);
+    nz += (a[0] - b[0]) * (a[1] + b[1]);
+  }
+  const m = Math.hypot(nx, ny, nz);
+  if (!(m > 0)) return null;
+  nx /= m;
+  ny /= m;
+  nz /= m;
+  // two directions across the ring's plane, so it turns counter-clockwise in them
+  let ux = Math.abs(nx) < 0.9 ? 1 : 0, uy = ux ? 0 : 1, uz = 0;
+  const d = ux * nx + uy * ny + uz * nz;
+  ux -= d * nx;
+  uy -= d * ny;
+  uz -= d * nz;
+  const um = Math.hypot(ux, uy, uz);
+  ux /= um;
+  uy /= um;
+  uz /= um;
+  const vx = ny * uz - nz * uy, vy = nz * ux - nx * uz, vz = nx * uy - ny * ux;
+  const X = P3.map(p => p[0] * ux + p[1] * uy + p[2] * uz),
+    Y = P3.map(p => p[0] * vx + p[1] * vy + p[2] * vz);
+  const cross = (a, b, c) => (X[b] - X[a]) * (Y[c] - Y[a]) - (Y[b] - Y[a]) * (X[c] - X[a]);
+  const inside = (p, a, b, c) => cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0;
+  const ring = [...Array(n).keys()],
+    out = [];
+  let guard = n * n + 10;
+  while (ring.length > 3 && guard-- > 0) {
+    let cut = false;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[(i + ring.length - 1) % ring.length], b = ring[i], c = ring[(i + 1) % ring.length];
+      if (cross(a, b, c) <= 0) continue;
+      let ear = true;
+      for (const p of ring) if (p !== a && p !== b && p !== c && inside(p, a, b, c)) {
+        ear = false;
+        break;
+      }
+      if (!ear) continue;
+      out.push([a, b, c]);
+      ring.splice(i, 1);
+      cut = true;
+      break;
+    }
+    if (!cut) return null;
+  }
+  if (ring.length === 3) {
+    if (cross(ring[0], ring[1], ring[2]) <= 0) return null;
+    out.push(ring);
+  }
+  return out;
+}
+
+// The mesh is checked from the file itself, and a repair writes a new file that takes the old one's place: the
+// model is loaded again from it. Skin is kept per point, and a repair changes the points, so it is for a mesh with
+// no skin made or painted here yet.
+let meshRep = null, meshLines = null, meshPrev = null; // meshRep: the last check {id, r}; meshPrev: the file before the last repair {id, buf}
+const meshNotes = {}; // what was last said about each model's mesh
+const meshSay = (t, id) => { id = id || (cur >= 0 && D() ? D().id : ''); meshNotes[id] = t || ''; if (cur >= 0 && D() && D().id === id) $('#meshMsg').textContent = t || ''; };
+const nf = (n) => n.toLocaleString('en-US');
+function meshText(r, f) {
+  const out = [], pl = (n, one, many) => nf(n) + ' ' + (n === 1 ? one : many);
+  if (f) {
+    if (f.brokenPoints) out.push('took out ' + pl(f.brokenPoints, 'point', 'points') + ' with broken numbers');
+    if (f.duplicatePoints) out.push('merged ' + pl(f.duplicatePoints, 'duplicate point', 'duplicate points'));
+    if (f.zeroAreaTriangles + f.repeatedTriangles) out.push('removed ' + pl(f.zeroAreaTriangles + f.repeatedTriangles, 'bad triangle', 'bad triangles'));
+    if (f.flippedFaces) out.push('turned ' + pl(f.flippedFaces, 'face', 'faces'));
+    if (f.holesFilled) out.push('filled ' + pl(f.holesFilled, 'hole', 'holes'));
+    if (f.specks) out.push('removed ' + pl(f.specks, 'loose speck', 'loose specks') + ' (' + pl(f.speckTriangles, 'triangle', 'triangles') + ')');
+    if (f.normalsTurned) out.push('fixed ' + pl(f.normalsTurned, 'normal', 'normals'));
+    return out.length ? 'Repaired: ' + out.join(', ') + '.' : 'There was nothing to change.';
+  }
+  if (r.brokenPoints) out.push(pl(r.brokenPoints, 'point', 'points') + ' with broken numbers');
+  if (r.duplicatePoints) out.push(pl(r.duplicatePoints, 'duplicate point', 'duplicate points'));
+  if (r.zeroAreaTriangles) out.push(pl(r.zeroAreaTriangles, 'triangle', 'triangles') + ' with no area');
+  if (r.repeatedTriangles) out.push(pl(r.repeatedTriangles, 'repeated triangle', 'repeated triangles'));
+  if (r.flippedFaces) out.push(pl(r.flippedFaces, 'face', 'faces') + ' turned the wrong way');
+  const holes = r.holesFillable + r.holesLeftOpen;
+  if (holes) out.push(pl(holes, 'hole', 'holes') + (r.holesLeftOpen ? ' (' + (r.holesFillable ? nf(r.holesFillable) + ' small enough to fill, ' : '') + nf(r.holesLeftOpen) + ' too big or too tangled to fill)' : ''));
+  else if (r.openEdges) out.push(pl(r.openEdges, 'open edge', 'open edges'));
+  if (r.specks) out.push(pl(r.specks, 'loose speck', 'loose specks') + ' (' + pl(r.speckTriangles, 'triangle', 'triangles') + ')');
+  if (r.normalsTurned) out.push(pl(r.normalsTurned, 'normal', 'normals') + ' pointing the wrong way');
+  let t = out.length ? 'Found ' + out.join(', ') + '.' : 'No faults to repair.';
+  if (r.badEdges) t += ' ' + pl(r.badEdges, 'edge is', 'edges are') + ' shared by three or more triangles (orange): repair leaves them, because separating them needs a remesh.';
+  const sk = Object.entries(r.skipped || {});
+  if (sk.length) t += ' Not checked: ' + sk.map(([k, n]) => pl(n, 'part', 'parts') + ' ' + k).join(', ') + '.';
+  return t;
+}
+const meshFixable = (r) => !!r && !!(r.brokenPoints || r.duplicatePoints || r.zeroAreaTriangles || r.repeatedTriangles || r.flippedFaces || r.holesFillable || r.specks || r.normalsTurned);
+function dropMeshLines() { if (!meshLines) return; meshLines.removeFromParent(); meshLines.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); meshLines = null; }
+function drawMesh() {
+  const d = D(), mine = !!meshRep && meshRep.id === d.id, r = mine ? meshRep.r : null;
+  $('#meshMsg').textContent = meshNotes[d.id] || '';
+  $('#meshShow').hidden = !(r && (r.lines.open.length || r.lines.bad.length));
+  $('#meshFixes').hidden = $('#meshFix').hidden = !meshFixable(r);
+  $('#meshBack').hidden = !(meshPrev && meshPrev.id === d.id);
+  if (meshLines) meshLines.visible = !!(mine && mode === 'bone' && pressed('#meshShow') && KK() && meshLines.parent === KK().model);
+}
+async function meshCheck() {
+  if (busy || origOn || !C) return null; const d = D(); if (!d.uploaded) return null;
+  lock(true, 'Checking the mesh…'); await new Promise((res) => setTimeout(res, 30)); let r = null;
+  try { const buf = await getBytes(d), { J, bin } = glbParts(buf), t0 = performance.now(); r = checkMesh(J, bin); r.ms = performance.now() - t0; }
+  catch (e) { lock(false, ''); meshSay('The mesh could not be checked: ' + why(e) + '.'); return null; }
+  lock(false, ''); meshRep = { id: d.id, r }; dropMeshLines();
+  const g = new THREE.Group(); g.name = 'mesh problems';
+  for (const [arr, col] of [[r.lines.open, 0xff4040], [r.lines.bad, 0xffa020]]) {
+    if (!arr.length) continue; const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    const l = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true })); l.renderOrder = 14; g.add(l);
+  }
+  KK().model.add(g); meshLines = g;
+  meshSay('Checked ' + nf(r.triangles) + ' triangles in ' + (r.ms / 1000).toFixed(1) + ' s. ' + meshText(r)); drawAll(); return r;
+}
+// the model is loaded again from new bytes (a repair, or the file from before it), and the file is kept again
+async function meshSwap(d, buf, g) {
+  const old = d.asset, i = DATA.creatures.indexOf(d); BYTES[d.id] = buf; PARSED[d.id] = g; d.size = buf.byteLength; d.ready = false;
+  ORIG.creatures[i] = { id: d.id, clips: {}, actions: [] };
+  if (C) { scene.remove(C.ent); dropHelper(); C = null; } meshLines = null; disposeK(cache[d.id]); delete cache[d.id];
+  await pick(i, true); d.asset = ''; d.where = ''; await keepFile(d);
+  if (old && old !== d.asset && assets) assets.delete(old).catch(() => {});
+}
+const skinHere = (d) => (d.made && boneNames().length > 1) || Object.keys(SKINDOC[d.id] || {}).length > 0 || (KK().skin || []).some((M) => M.dirty);
+async function meshFix() {
+  if (busy || origOn || !C) return null; const d = D(); if (!d.uploaded) return null;
+  if (skinHere(d)) return meshSay('Repair works on the mesh before it has skin made or painted here, because skin is kept for each point and a repair changes the points. Press Undo until the bones and paint are gone (or remove the bones you added), repair, then rig it again.'), null;
+  const opt = {}; for (const b of $('#meshFixes').children) opt[b.dataset.k] = b.getAttribute('aria-pressed') === 'true';
+  lock(true, 'Repairing the mesh…'); await new Promise((res) => setTimeout(res, 30)); let out = null;
+  try {
+    const buf = await getBytes(d), { J, bin } = glbParts(buf.slice(0)); out = repairMesh(J, bin, opt);
+    if (!out.fixed.partsWritten) { lock(false, ''); meshSay(meshText(null, out.fixed)); return out.fixed; }
+    const u8 = glbJoin(out.J, out.bin), nb = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength), g = await parseGlb(nb, true);
+    meshPrev = { id: d.id, buf }; await meshSwap(d, nb, g);
+  } catch (e) { lock(false, ''); meshSay('The mesh could not be repaired: ' + why(e) + '.'); return null; }
+  lock(false, ''); const done = meshText(null, out.fixed); await meshCheck();
+  const again = meshText(meshRep.r); meshSay(done + ' Checked again: ' + again[0].toLowerCase() + again.slice(1) + ' "Put the old mesh back" undoes the repair.'); drawAll(); return out.fixed;
+}
+async function meshBack() {
+  if (busy || origOn || !meshPrev || meshPrev.id !== D().id) return false; const d = D();
+  if (skinHere(d)) return meshSay('The old mesh can only come back before skin is made or painted on the repaired one.'), false;
+  lock(true, 'Putting the old mesh back…');
+  try { const buf = meshPrev.buf, g = await parseGlb(buf, true); meshPrev = null; meshRep = null; await meshSwap(d, buf, g); }
+  catch (e) { lock(false, ''); meshSay('The old mesh could not be put back: ' + why(e) + '.'); return false; }
+  lock(false, ''); meshSay('The mesh is as it was before the repair.'); drawAll(); return true;
+}
 async function autoRig(given) { // given: a ready {kind, joints, notes} (scripted rigs), else the shape is read
   if (busy || origOn || !C) return false; const d = D(), K = KK(), names = boneNames();
   if (!d.made) return rigSay('This model came with a skeleton, so there is nothing to make. Move its joints or add bones instead.'), false;
@@ -3737,6 +4705,7 @@ function addBone(name, parent, pickRole) { if (!C || origOn || !C.bones[parent] 
 $('#addBone').onclick = () => { addBone($('#newName').value.trim(), part, $('#newRole').value).then((ok) => { if (ok) $('#newName').value = ''; }); };
 $('#setRole').onclick = () => { const n = part, v = $('#newRole').value, role = v === 'auto' ? autoRole(bname(C.bones[n].parent)) : v; rigOp({ op: 'role', name: n, role }).then((ok) => { if (ok) rigSay(n + ': ' + jobOf(n)); }); };
 $('#autoRig').onclick = () => autoRig();
+$('#meshCheck').onclick = () => meshCheck(); $('#meshFix').onclick = () => meshFix(); $('#meshBack').onclick = () => meshBack(); tog('#meshShow', () => drawMesh()); for (const b of $('#meshFixes').children) tog('[data-k="' + b.dataset.k + '"]');
 $('#addGlb').onclick = () => $('#glbFile').click();
 $('#glbFile').onchange = () => { const f = $('#glbFile').files[0]; $('#glbFile').value = ''; addGlb(f); };
 { const st = $('#stage'); let depth = 0; const isFile = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
@@ -3954,7 +4923,7 @@ if (db) {
   await firstSnap('models', (id, r) => { if (r && typeof r.id === 'string' && /^U-[A-Za-z0-9-]{1,40}$/.test(r.id) && !DATA.creatures.some((c) => c.id === r.id)) newEntry(r); });
   await Promise.all([firstSnap('edits', load), firstSnap('skin', (id, r) => { if (r && r.id) (SKINDOC[r.id] = SKINDOC[r.id] || {})[r.mesh + '_' + r.part] = r; }), firstSnap('exports', (id, r) => { if (r && typeof r.id === 'string' && DATA.creatures.some((c) => c.id === r.id)) EXPORTS[r.id] = { id: r.id, asset: okId(r.asset), file: String(r.file || '').slice(0, 90), size: +r.size || 0, actions: +r.actions || 0, at: +r.at || 0 }; })]);
 }
-window.__ed = { loadRec: load, marks: (on) => { noMarks = !on; }, autoRig, readShape, shapeNow: (o) => { holdRest(); C.ent.updateMatrixWorld(true); return readShape(surfacePoints(KK(), 60000), boneNames()[0], o || {}); }, cfgNow: () => JSON.parse(JSON.stringify(C.cfg)), info: () => ({ geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, prog: renderer.info.programs.length }), loader, rebuildC: () => { applyJoints(); return C; }, pick, addGlb, buildGlb, saveGlb, jobOf, removeModel, addBone, glbParts, EXPORTS, BYTES, get busy() { return busy; }, get db() { return db; }, get inClaude() { return inClaude; }, step: (dt, n = 1) => { for (let i = 0; i < n; i++) step(dt); frame(); }, manual: (on) => { manual = on; }, get C() { return C; }, get mode() { return mode; }, EDIT, DATA, record, setMode, seek, THREE, cache, cam, K: KK,
+window.__ed = { meshCheck, meshFix, meshBack, get meshRep() { return meshRep; }, loadRec: load, marks: (on) => { noMarks = !on; }, autoRig, readShape, shapeNow: (o) => { holdRest(); C.ent.updateMatrixWorld(true); return readShape(surfacePoints(KK(), 60000), boneNames()[0], o || {}); }, cfgNow: () => JSON.parse(JSON.stringify(C.cfg)), info: () => ({ geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, prog: renderer.info.programs.length }), loader, rebuildC: () => { applyJoints(); return C; }, pick, addGlb, buildGlb, saveGlb, jobOf, removeModel, addBone, glbParts, EXPORTS, BYTES, get busy() { return busy; }, get db() { return db; }, get inClaude() { return inClaude; }, step: (dt, n = 1) => { for (let i = 0; i < n; i++) step(dt); frame(); }, manual: (on) => { manual = on; }, get C() { return C; }, get mode() { return mode; }, EDIT, DATA, record, setMode, seek, THREE, cache, cam, K: KK,
   sel: selBone, clip: (n) => { clipName = n; tNow = 0; playing = false; C.stopClip(); drawAll(); }, moveJoint, setPose, showOrig, rigOp, rebuild, ctl, boneNames, mirrorOf, ensureSkin, setHold, copyPose, pastePose, loopPose, giz, get stroke() { return stroke; }, hitAt, domBone, reskinAll, skinBack, spot, setTool, getW, packSkin, undo: () => { endGesture(); doUndo(); }, endGesture, snap,
   flushSaves: () => { if (saveT) save(true); if (skinT) saveSkin(true); } };
 if (DATA.creatures.length) await pick(0); else showEmpty();

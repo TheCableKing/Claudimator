@@ -16,6 +16,9 @@ the walking, rolling and flying were made from the bones, with no keyframes set 
   limbs.
 - **Movement without keyframes.** Feet plant and step, wheels turn at the right speed, wings beat and lift the
   body off the floor, motors spin fans and brushes, and tails and dangling parts follow through.
+- **Checks and repairs the mesh.** Finds holes, faces turned the wrong way, duplicate points, bad triangles, loose
+  specks, broken numbers and normals that point in, shows the open edges, and fixes them in the browser. UVs,
+  colors, skin weights, shape keys and animations stay.
 - **Fix what it got wrong.** Drag joints, paint skin weights, mark a torn spot and pick what is wrong with it.
 - **Key your own actions** on a timeline, on top of the made movement.
 - **Works with Claude.** Run it as a Claude artifact and Claude can read the models you add and the edits you make.
@@ -34,6 +37,15 @@ your files and edits stay in the browser.
 ### 1. Bones
 
 ![The Bones step: a see-through fox with its joints shown as dots](docs/step-1-bones.png)
+
+Before rigging, press **Check the mesh**. It lists what is wrong and draws open edges in red and edges shared by
+three or more triangles in orange. **Repair the mesh** fixes what you leave switched on: merge duplicate points,
+remove triangles with no area or repeated, turn flipped faces (closed parts end up facing out), fill small holes
+with triangles made from the points around them, remove loose specks far from the rest, and fix normals that point
+into the model. Large openings, edges shared by three or more triangles, and surfaces that pass through each other
+are left as they are. The repaired file takes the old one's place; **Put the old mesh back** undoes it. Skin is kept
+for each point, so repair is for the bare mesh: do it before rigging or painting skin. A file whose points have
+broken numbers (not a number, endless) could not open at all, so those points are taken out as it is added.
 
 If the model has no skeleton, press **Rig it for me**. Leave the type on "work it out from the shape", or say what
 it is: walks on legs (and how many), upright with arms, flies, floats, rolls, or has no limbs. Then drag any joint
@@ -125,12 +137,14 @@ python3 build.py
 ```
 
 - `src/template.html`: the page and the editor.
+- `src/repair.mjs`: checks a GLB's meshes and repairs them, on the file's own data. No drawing code.
 - `src/shape.mjs`: reads a bare model's shape and proposes a skeleton. Points in, joints out, no drawing code.
 - `src/proc.mjs`: the movement (planted feet, wheels, wing beats, flight height, parts a motor turns such as brushes and fans, springs, ragdoll). It can be used on its own in
   a three.js project to move a model the editor rigged.
 
-The checks open the page in a headless browser, rig each sample model, walk it, save it, validate the saved file
-and open it again, once as a plain page and once with Claude's storage stood in:
+The checks build a model with every fault the repair should find and repair it, then open the page in a headless
+browser, rig each sample model, walk it, save it, validate the saved file and open it again, and repair the faulty
+model there, once as a plain page and once with Claude's storage stood in:
 
 ```sh
 npm install
