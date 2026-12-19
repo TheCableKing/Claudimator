@@ -600,10 +600,19 @@ function makeProc(THREE) {
         idx = {},
         kids = {},
         bend = rc.bend || 0.5,
+        pin = new Set(rc.pin || []),
         floor = this.ent.position.y;
       const add = (n, wp, rw, r) => {
         idx[n] = P.length;
-        P.push({ n, p: wp.clone(), q: wp.clone(), rw: rw.clone(), r: clamp(r, 0.002, Math.max(0.002, rw.y)) });
+        // rag.pin: joints that stay where they are (an arm held in a wall), the rest hangs from them
+        P.push({
+          n,
+          p: wp.clone(),
+          q: wp.clone(),
+          rw: rw.clone(),
+          r: clamp(r, 0.002, Math.max(0.002, rw.y)),
+          fix: pin.has(n)
+        });
       };
       const walk = (b, pr) => {
         const n = nameOf.get(b),
@@ -745,6 +754,7 @@ function makeProc(THREE) {
         while (R.acc >= h) {
           R.acc -= h;
           for (const p of R.P) {
+            if (p.fix) continue;
             const vx = (p.p.x - p.q.x) * 0.992,
               vy = (p.p.y - p.q.y) * 0.992,
               vz = (p.p.z - p.q.z) * 0.992;
@@ -761,15 +771,18 @@ function makeProc(THREE) {
                 l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-9,
                 want = l < s.min ? s.min : l > s.max ? s.max : l;
               if (want === l) continue;
-              const f = ((l - want) / l) * 0.5 * s.k;
-              s.a.p.x += dx * f;
-              s.a.p.y += dy * f;
-              s.a.p.z += dz * f;
-              s.b.p.x -= dx * f;
-              s.b.p.y -= dy * f;
-              s.b.p.z -= dz * f;
+              const wa = s.a.fix ? 0 : 1,
+                wb = s.b.fix ? 0 : 1;
+              if (!(wa + wb)) continue;
+              const f = (((l - want) / l) * s.k) / (wa + wb);
+              s.a.p.x += dx * f * wa;
+              s.a.p.y += dy * f * wa;
+              s.a.p.z += dz * f * wa;
+              s.b.p.x -= dx * f * wb;
+              s.b.p.y -= dy * f * wb;
+              s.b.p.z -= dz * f * wb;
             }
-            for (const p of R.P) if (p.p.y < R.floor + p.r) p.p.y = R.floor + p.r;
+            for (const p of R.P) if (!p.fix && p.p.y < R.floor + p.r) p.p.y = R.floor + p.r;
           }
           for (const p of R.P) {
             if (p.p.y <= R.floor + p.r + 1e-5) {
@@ -1035,7 +1048,8 @@ function makeProc(THREE) {
         const idle = (s.idle || 0) * (1 - m) * Math.sin(this.t * (s.idleHz || 1.3) * 2 * Math.PI + (s.lag || 0) * 6);
         this._turn(
           s.bone,
-          (s.idleX || 0) * (1 - m) * Math.sin(this.t * (s.idleHz || 1.3) * 2 * Math.PI + (s.lag || 0) * 6),
+          (s.idleX || 0) * (1 - m) * Math.sin(this.t * (s.idleHz || 1.3) * 2 * Math.PI + (s.lag || 0) * 6) +
+            (s.waveX || 0) * m * Math.sin(2 * Math.PI * (this.phase * (wave.per || 1) - (s.lag || 0))), // degrees: an arm swinging with the stride
           y * 57.3 + idle,
           0
         );
@@ -1107,6 +1121,16 @@ function makeProc(THREE) {
         }
         this._turn(s.bone, -s.a.x, 0, -s.a.z);
       }
+      // breathing: parts that swell and settle all the time (a soft mass with no limbs); a clip stills or deepens it with "$breath"
+      if (cfg.breath) {
+        const deep = cv('$breath', 1);
+        for (const w of cfg.breath) {
+          const b = this.bones[w.bone];
+          if (!b) continue;
+          const k = deep * Math.sin(this.t * (w.hz || 0.15) * 2 * Math.PI - (w.lag || 0));
+          b.scale.set(b.scale.x * (1 + w.amp[0] * k), b.scale.y * (1 + w.amp[1] * k), b.scale.z * (1 + w.amp[2] * k));
+        }
+      }
       // the clip's bone turns and shifts
       if (tr)
         for (const k in tr) {
@@ -1114,7 +1138,16 @@ function makeProc(THREE) {
           const [bn, kind] = k.split('|');
           const val = sample(tr[k], ct);
           if (kind === 'pos') this._shift(bn, val[0] * fade, val[1] * fade, val[2] * fade);
-          else this._turn(bn, val[0], val[1], val[2], fade);
+          else if (kind === 'scale') {
+            // a part that swells or shrinks: 1 = as modeled, per axis, on top of its breathing
+            const b = this.bones[bn];
+            if (b)
+              b.scale.set(
+                b.scale.x * (1 + (val[0] - 1) * fade),
+                b.scale.y * (1 + (val[1] - 1) * fade),
+                b.scale.z * (1 + (val[2] - 1) * fade)
+              );
+          } else this._turn(bn, val[0], val[1], val[2], fade);
         }
       // bones that repeat the keys of the bone they hang on, a moment later (unless they have keys of their own)
       if (tr)
@@ -1264,10 +1297,16 @@ function makeProc(THREE) {
           w.yaw += (w.shake || 0) * this.moving * Math.sin(this.t * 37 + w.spin) * dt;
           this._turn(w.caster, 0, w.yaw * 57.2958, 0);
         } else dirn = Math.sign(lz) || 1;
-        w.spin += (dirn * dist) / (w.radius || 1);
-        w.freeV = (w.freeV || 0) + (cv('$spin', 0) * (w.freeK || 1) - (w.freeV || 0)) * Math.min(1, dt * 1.5);
+        if (!w.free) w.spin += (dirn * dist) / (w.radius || 1); // free: a blade or fan, turned only by "$spin"
+        w.freeV = (w.freeV || 0) + (cv('$spin', w.rest || 0) * (w.freeK || 1) - (w.freeV || 0)) * Math.min(1, dt * 1.5);
         w.spin += w.freeV * dt;
-        this._turn(w.bone, w.spin * 57.2958, 0, 0);
+        if (w.axis) {
+          // an axle that is not square to the body (a saw blade carried at a slant)
+          const b = this.bones[w.bone],
+            r = this.rest[w.bone];
+          Q1.setFromAxisAngle(T1.fromArray(w.axis).normalize(), w.spin);
+          b.quaternion.premultiply(Q2.copy(r.pwqi).multiply(Q1).multiply(r.pwq));
+        } else this._turn(w.bone, w.spin * 57.2958, 0, 0);
       }
       if (this.wheels.length) ent.updateMatrixWorld(true);
       // pistons: hinge at their head, aim at a spot on another bone, stretch to reach it
