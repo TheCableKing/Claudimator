@@ -1,20 +1,21 @@
 # Claudimator
 
 <p align="center">
-  <img src="docs/fox.gif" width="420" alt="A low-poly fox walking, with the bones the editor made for it shown as dots">
-  <img src="docs/cart.gif" width="420" alt="A cart rolling on four wheels that the editor found by itself">
+  <img src="docs/fox.gif" width="280" alt="A low-poly fox walking, its feet planting and stepping">
+  <img src="docs/cart.gif" width="280" alt="A cart rolling, its wheels turning at the right speed">
+  <img src="docs/bird.gif" width="280" alt="A bird flying above the floor, its wings beating, with its shadow below">
 </p>
 
 A bone, skin and keyframe editor for GLB models. It is one HTML file that runs in a browser, on a computer or a
 phone. Give it a bare model and it comes back as a GLB with a skeleton, skin weights and animations inside.
 
-Both models above came in with no skeleton. One press of **Rig it for me** gave them bones and skin, and the
-walking and rolling were made from the bones, with no keyframes set by hand.
+All three models above came in with no skeleton. One press of **Rig it for me** gave them bones and skin, and
+the walking, rolling and flying were made from the bones, with no keyframes set by hand.
 
 - **Rigs a bare model for you.** It reads the shape: legs in any number, wheels, wings, arms, tails, bodies with no
   limbs.
-- **Movement without keyframes.** Feet plant and step, wheels turn at the right speed, wings beat, and tails and
-  dangling parts follow through.
+- **Movement without keyframes.** Feet plant and step, wheels turn at the right speed, wings beat and lift the
+  body off the floor, motors spin fans and brushes, and tails and dangling parts follow through.
 - **Fix what it got wrong.** Drag joints, paint skin weights, mark a torn spot and pick what is wrong with it.
 - **Key your own actions** on a timeline, on top of the made movement.
 - **Works with Claude.** Run it as a Claude artifact and Claude can read the models you add and the edits you make.
@@ -23,7 +24,7 @@ walking and rolling were made from the bones, with no keyframes set by hand.
 
 1. Download this repository and start any web server in its folder, for example `python3 -m http.server`.
 2. Open http://localhost:8000 in a browser.
-3. Press **Add your GLB** and pick a file. Three are in [`samples/`](samples) if you have none at hand.
+3. Press **Add your GLB** and pick a file. Four are in [`samples/`](samples) if you have none at hand.
 
 The page loads three.js 0.169 from jsDelivr, so it needs a network connection. Used this way, nothing is uploaded:
 your files and edits stay in the browser.
@@ -57,7 +58,12 @@ tears show.
 ![The Animate step: the fox walking, with the timeline under it](docs/step-3-animate.png)
 
 Pick a part, drag the timeline to a moment, move a slider: a key is saved there. Copy a pose, paste it mirrored,
-make the end match the start for a loop. Turn on **While walking** to key an action on top of the made movement.
+make the end match the start for a loop. Turn on **While walking** to key an action on top of the made movement;
+the camera follows the model wherever it walks or flies. **Model only** hides the joints and turning rings so you
+see just the model.
+
+An action can also steer the made movement: let one leg go from the ground so a paw lifts while the other feet
+stay planted, bring a flier down to land, still or strengthen the wing beat, or slow a motor to a stop.
 
 **Save as a GLB file** writes the model with its skeleton, skin and every action baked in, the made walk included.
 The file opens in Blender, three.js, Godot, Unity and anything else that reads glTF.
@@ -136,7 +142,7 @@ npm test
 
 - `samples/fox.glb`: the mesh of the "Fox" model from the Khronos glTF Sample Assets, by PixelMannen (CC0), with
   its skeleton removed and scaled to meters.
-- `samples/cart.glb`, `samples/six-legs.glb`: made by `samples/make.py`.
+- `samples/cart.glb`, `samples/six-legs.glb`, `samples/bird.glb`: made by `samples/make.py`.
 
 ## License
 
