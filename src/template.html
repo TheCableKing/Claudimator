@@ -81,6 +81,7 @@ textarea { flex:1 1 100%; min-height:56px; padding:8px 10px; border:1px solid va
       <button class="b" id="rep" aria-pressed="true">Repeat</button>
       <button class="b" id="slow" aria-pressed="false">Quarter speed</button>
       <button class="b" id="walk" aria-pressed="false">While walking</button>
+      <button class="b" id="plain" aria-pressed="false" title="Hide the joints and the turning rings, to look at the skin">Model only</button>
       <span id="tnow" style="color:var(--dim);font-size:13px;margin-left:auto"></span>
     </div>
     <div id="tlwrap"><div id="tl"></div></div>
@@ -1032,7 +1033,7 @@ const giz = new THREE.Group(), gHit = [], AX = [new THREE.Vector3(1, 0, 0), new 
 [0xe2584c, 0x66c466, 0x4f93e6].forEach((col, a) => { const r = new THREE.Mesh(new THREE.TorusGeometry(1, 0.016, 8, 72), new THREE.MeshBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: 0.95 })), h = new THREE.Mesh(new THREE.TorusGeometry(1, 0.1, 6, 36), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false }));
   for (const m of [r, h]) { if (a === 0) m.rotation.y = Math.PI / 2; if (a === 1) m.rotation.x = Math.PI / 2; m.renderOrder = 13; giz.add(m); } h.userData.a = a; gHit.push(h); });
 giz.visible = false; scene.add(giz);
-const gizOn = () => !!C && !origOn && ((mode === 'bone' && how === 'pose') || (mode === 'anim' && !playing && clip() && !clip().ragdoll));
+const gizOn = () => !!C && !origOn && !(plain && mode === 'anim') && ((mode === 'bone' && how === 'pose') || (mode === 'anim' && !playing && clip() && !clip().ragdoll));
 function placeGiz() { giz.visible = gizOn(); if (!giz.visible) return; const b = C.bones[part === '$body' ? D().body : part]; if (!b) { giz.visible = false; return; } b.getWorldPosition(giz.position); giz.quaternion.copy(C.ent.quaternion); giz.scale.setScalar(cam.position.distanceTo(giz.position) * (innerWidth < 700 ? 0.13 : 0.08)); giz.updateMatrixWorld(true); }
 const turnNow = () => (mode === 'bone' ? poseOf(part).r.slice() : valAt(trackKey(part, 'rot'), tNow));
 function ringAngle(e, s) { setRay(e); const pt = ray.ray.intersectPlane(s.plane, new THREE.Vector3()); if (!pt) return null; pt.sub(s.c); return Math.atan2(pt.dot(s.w), pt.dot(s.u)); }
@@ -1216,7 +1217,7 @@ $('#bone').onchange = () => selBone($('#bone').value); $('#bone2').onchange = ()
 $('#clip').onchange = () => { clipName = $('#clip').value; tNow = 0; playing = false; C.stopClip(); drawAll(); };
 $('#play').onclick = () => { const c = clip(); playing = !playing; if (playing) { if (tNow >= c.dur - 0.02 || c.ragdoll) tNow = 0; C.stopClip(); C.play(clipName); C.clipT = tNow; gap = 0; } else if (c.ragdoll) { C.stopClip(); tNow = 0; } drawAll(); };
 const tog = (id, fn) => { $(id).onclick = () => { const on = $(id).getAttribute('aria-pressed') !== 'true'; $(id).setAttribute('aria-pressed', on); fn && fn(on); }; };
-tog('#rep'); tog('#slow'); tog('#walk', (on) => { if (!on) homeEnt(); }); // back to the start, and the camera comes with it
+tog('#rep'); tog('#slow'); tog('#plain', (on) => { plain = on; }); tog('#walk', (on) => { if (!on) homeEnt(); }); // back to the start, and the camera comes with it
 tog('#mirror', drawSel); tog('#limb'); tog('#ghost', refreshLook); tog('#bend', () => { bendT = 0; }); tog('#pmirror');
 $('#vFront').onclick = () => view([0, 0.05, 1]); $('#vSide').onclick = () => view([1, 0.05, 0]); $('#vTop').onclick = () => view([0, 1, 0.02]);
 for (const b of $('#tools').children) b.onclick = () => setTool(b.dataset.t);
@@ -1361,10 +1362,10 @@ function frame() {
   const w = $('#stage').clientWidth, h = $('#stage').clientHeight;
   if (renderer.domElement.width !== Math.round(w * renderer.getPixelRatio()) || renderer.domElement.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); placeHead(); }
   ctl.update(); placeGiz();
-  if (noMarks) { const o = [dots, pickDot, helper, giz].filter((x) => x && x.visible); for (const x of o) x.visible = false; renderer.render(scene, cam); for (const x of o) x.visible = true; return; } // pictures of the model alone (checks)
+  if (noMarks || (plain && mode === 'anim')) { const o = [dots, pickDot, helper, giz].filter((x) => x && x.visible); for (const x of o) x.visible = false; renderer.render(scene, cam); for (const x of o) x.visible = true; return; } // pictures of the model alone (checks)
   renderer.render(scene, cam);
 }
-let noMarks = false;
+let noMarks = false, plain = false; // plain: step 3 shows the model alone, no joints or turning rings
 let tPrev = performance.now();
 function loop(now) { const dt = Math.min(0.05, (now - tPrev) / 1000); tPrev = now; if (!manual) { step(dt); frame(); } requestAnimationFrame(loop); }
 
