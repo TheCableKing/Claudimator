@@ -12,6 +12,7 @@ const SAMPLES = [
   { file: 'fox.glb', kind: /four legs/, legs: 4, wheels: 0 },
   { file: 'six-legs.glb', kind: /six legs/, legs: 6, wheels: 0 },
   { file: 'cart.glb', kind: /four wheels/, legs: 0, wheels: 4, wheelX: 0.405 },
+  { file: 'bird.glb', kind: /flies/, legs: 0, wheels: 0, flies: true },
 ];
 
 const fails = [];
@@ -138,10 +139,12 @@ const rigAndRead = (wheelX) =>
     const wheels = (cfg.wheels || []).map((w) => w.radius);
     const axles = (cfg.wheels || []).map((w) => E.C.bones[w.bone].getWorldPosition(new E.THREE.Vector3()).y);
     E.setMode('anim');
+    const bodyY = () => (E.C.bones[(cfg.hover && cfg.hover.bone) || d.body] || E.C.bones[E.boneNames()[0]]).getWorldPosition(new E.THREE.Vector3()).y, restY = bodyY();
     const from = E.C.ent.position.clone();
     if (!q('#walk').hidden) q('#walk').click();
     for (let i = 0; i < 90; i++) E.step(1 / 60, 1);
     const moved = E.C.ent.position.distanceTo(from);
+    const lift = bodyY() - restY;
     let nan = 0;
     for (const n of E.boneNames()) if (!E.C.bones[n].matrixWorld.elements.every(Number.isFinite)) nan++;
     if (!q('#walk').hidden) q('#walk').click();
@@ -149,7 +152,7 @@ const rigAndRead = (wheelX) =>
     const out = E.buildGlb().bytes;
     let s = '';
     for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
-    return { offered, ok, msg, verts, badSum, onRoot, bones, again, wheels, axles, wheelPts, wheelLoose, legs: (d.legs || []).length, speed: d.speed, moved, nan, b64: btoa(s), size: E.C.size };
+    return { offered, ok, msg, verts, badSum, onRoot, bones, again, wheels, axles, lift, wheelPts, wheelLoose, legs: (d.legs || []).length, speed: d.speed, moved, nan, b64: btoa(s), size: E.C.size };
   })();
 
 (async () => {
@@ -177,6 +180,7 @@ const rigAndRead = (wheelX) =>
         need(r.wheelPts > 0 && r.wheelLoose === 0, tag + 'every point of every wheel turns with its wheel bone (' + r.wheelLoose + ' of ' + r.wheelPts + ' left behind)');
         need(Math.max(...r.axles) - Math.min(...r.axles) < r.size * 0.004, tag + 'the wheel bones sit on the axles, all at one height');
       }
+      if (s.flies) need(r.lift > r.size * 0.1, tag + 'it lifts off the floor when it moves (' + r.lift.toFixed(3) + ')');
       need(r.speed > 0 && r.moved > r.size * 0.05 && !r.nan, tag + 'it moves when told to walk (' + r.moved.toFixed(3) + ' in 1.5 s)');
       need(r.verts > 0 && !r.badSum && !r.onRoot, tag + 'every point of the skin follows a real bone and its weights add up to 1');
       need(r.again === false, tag + 'a second press is refused');
