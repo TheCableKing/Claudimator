@@ -57,3 +57,10 @@ for sx in(-1,1):
     for z in(0.4,0,-0.4):
         bug.append((box((sx*0.42,0.36,z),(0.36,0.07,0.08)),lt)); bug.append((box((sx*0.6,0.18,z),(0.07,0.36,0.08)),lt))
 glb(bug,out+'/six-legs.glb')
+# a bird with its wings spread: body, head, beak, tail, and two flat wings that taper to the tips
+sky=(0.25,0.45,0.75);wh=(0.92,0.92,0.95);bk=(0.95,0.65,0.15)
+bird=[(box((0,0.5,0),(0.26,0.24,0.7)),sky),(box((0,0.6,0.42),(0.2,0.2,0.2)),sky),(box((0,0.58,0.57),(0.06,0.05,0.1)),bk),(box((0,0.52,-0.45),(0.3,0.04,0.25)),wh)]
+for sx in(-1,1):
+    bird.append((box((sx*0.33,0.55,0.03),(0.4,0.03,0.36)),wh)); bird.append((box((sx*0.7,0.55,0.0),(0.34,0.03,0.26)),wh)); bird.append((box((sx*0.97,0.55,-0.03),(0.2,0.03,0.16)),sky))
+glb(bird,out+'/bird.glb')
+

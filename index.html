@@ -1676,6 +1676,8 @@ function cfgNow(K, d, order, unM) {
   if (d2 !== d) { // sizes the jobs need: a wheel's radius is its height off the floor, a floating body rises and sinks a little
     if (d2.wheels) d2.wheels = d2.wheels.map((w) => (w.radius ? w : Object.assign({}, w, { radius: Math.max(size * 0.01, byN[w.bone] ? wx(w.bone).y - d.org[1] : size * 0.1) })));
     if (d2.hover && !d2.hover.amp) d2.hover = Object.assign({}, d2.hover, { amp: size * 0.018 });
+    // something with wings flies: it is lifted off the floor while it moves (a clip can still land it with "$rise")
+    if (d2.hover && d2.hover.rise == null && (d2.waves || []).length) d2.hover = Object.assign({}, d2.hover, { rise: size * 0.35 });
     // it has no legs to step with, but it rolls, flies, floats or swims: it can still be moved about
     if (d.uploaded && !d.speed && ((d2.wheels || []).length || (d2.waves || []).length || d2.hover || (d2.spine || []).some((x) => x.wave))) { d.speed = +(size * 0.45).toFixed(4); d2 = Object.assign({}, d2, { speed: d.speed, turnRate: 2, accel: 3 }); }
   }
