@@ -414,7 +414,7 @@ export function makeProc(THREE) {
       };
       const walk = (b, pr) => {
         const n = nameOf.get(b),
-          r = b.isBone ? this.ragR[n] || pr * 0.7 : pr * 0.5;
+          r = rc.r && rc.r[n] ? rc.r[n] : b.isBone ? this.ragR[n] || pr * 0.7 : pr * 0.5;
         add(n, b.getWorldPosition(v3()), this.rest[n].wp, r);
         kids[n] = [];
         for (const c of b.children)
@@ -439,11 +439,12 @@ export function makeProc(THREE) {
         }
       };
       walk(root, 0.01);
-      const hulls = {};
+      const hulls = {},
+        loose = new Set(rc.loose || []);
       for (const n of Object.keys(kids)) {
         const b = this.bones[n],
           H = this.ragHull[n];
-        if (!H || !b || !b.isBone) continue;
+        if (!H || !b || !b.isBone || loose.has(n)) continue; // a slack part has no stiff shell: it hangs from its joint
         hulls[n] = H.map((pt, i) => {
           const hn = n + '$h' + i;
           add(hn, pt.clone().applyMatrix4(this.rest[n].wmi).applyMatrix4(b.matrixWorld), pt, 0.002);
@@ -477,7 +478,9 @@ export function makeProc(THREE) {
       for (const n in kids) for (const c of kids[n]) parentOf[c] = n;
       const anchors = (n, skip) =>
         hulls[n] ? hulls[n].slice(0, 4) : kids[n].length >= 2 ? kids[n].filter(c => c !== skip) : null;
+      const slack = new Set(rc.slack || []); // these keep their shell but hang freely from the part before them
       for (const n in hulls) {
+        if (slack.has(n)) continue;
         let via = n,
           up = parentOf[n],
           hops = 1;
