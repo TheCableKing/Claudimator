@@ -230,8 +230,8 @@ const rigAndRead = (wheelX) =>
       await add(pg, path.join(__dirname, 'out', 'broken.glb'));
       const m = await pg.evaluate(async () => {
         const E = window.__ed, q = (s) => document.querySelector(s), say = () => q('#meshMsg').textContent;
-        E.setMode('mesh');
-        const out = { note: say(), offered: !q('#fixRow').hidden && !q('#pMesh').hidden && q('#pBone').hidden && q('#mMesh').getAttribute('aria-selected') === 'true' };
+        const opened = q('#mMesh').getAttribute('aria-selected') === 'true' && !q('#pMesh').hidden;
+        const out = { note: say(), opened, offered: !q('#fixRow').hidden && !q('#pMesh').hidden && q('#pBone').hidden && q('#mMesh').getAttribute('aria-selected') === 'true' };
         const r1 = await E.meshCheck();
         out.found = r1 && { flipped: r1.flippedFaces, holes: r1.holesFillable, specks: r1.specks, dup: r1.duplicatePoints, normals: r1.normalsTurned };
         out.lines = r1 ? r1.lines.open.length / 6 : -1;
@@ -254,6 +254,7 @@ const rigAndRead = (wheelX) =>
         out.refused = /before it has skin/.test(say());
         return out;
       });
+      need(m.opened, tag + 'adding a GLB opens the Mesh step');
       need(/broken numbers/.test(m.note), tag + 'a point with broken numbers is taken out when the file is added, and it opens');
       need(m.offered && m.found && m.found.flipped === 5 && m.found.holes === 1 && m.found.specks === 1 && m.found.dup === 1 && m.found.normals === 2, tag + 'the check finds the faults (' + JSON.stringify(m.found) + ')');
       need(m.lines === 4, tag + 'the open edges are drawn (' + m.lines + ')');

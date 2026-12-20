@@ -37,7 +37,7 @@ your files and edits stay in the browser.
 
 ![The Mesh step: a sphere repaired, with each problem counted before and after](docs/mesh.png)
 
-For a GLB you added, open **Mesh** and press **Check the mesh**. A table lists each kind of problem with its
+Adding a GLB opens **Mesh** first: press **Check the mesh**. A table lists each kind of problem with its
 count, and the model shows open edges in red and edges shared by three or more triangles in orange. **Repair the mesh** does the fixes you
 leave ticked: merge duplicate points (UV seams stay), remove triangles with no area or repeated, turn flipped faces
 (closed parts end up facing out), fill holes up to 16, 64 (the default) or 256 edges round, or any size, with
