@@ -33,14 +33,12 @@ the walking, rolling and flying were made from the bones, with no keyframes set 
 The page loads three.js 0.169 from jsDelivr, so it needs a network connection. Used this way, nothing is uploaded:
 your files and edits stay in the browser.
 
-## The three steps
+## Before the steps: Mesh
 
-### 1. Bones
+![The Mesh step: a sphere repaired, with each problem counted before and after](docs/mesh.png)
 
-![The Bones step: a see-through fox with its joints shown as dots](docs/step-1-bones.png)
-
-Before rigging, press **Check the mesh**. A table lists each kind of problem with its count, and the model shows
-open edges in red and edges shared by three or more triangles in orange. **Repair the mesh** does the fixes you
+For a GLB you added, open **Mesh** and press **Check the mesh**. A table lists each kind of problem with its
+count, and the model shows open edges in red and edges shared by three or more triangles in orange. **Repair the mesh** does the fixes you
 leave ticked: merge duplicate points (UV seams stay), remove triangles with no area or repeated, turn flipped faces
 (closed parts end up facing out), fill holes up to 16, 64 (the default) or 256 edges round, or any size, with
 triangles made from the points around them, and remove loose specks under 0.2, 1 (the default), 3 or 10 % of the
@@ -51,6 +49,12 @@ bigger than the limit, edges shared by three or more triangles, and surfaces tha
 are left as they are. The repaired file takes the old one's place; **Put the old mesh back** undoes it. Skin is kept
 for each point, so repair is for the bare mesh: do it before rigging or painting skin. A file whose points have
 broken numbers (not a number, endless) could not open at all, so those points are taken out as it is added.
+
+## The three steps
+
+### 1. Bones
+
+![The Bones step: a see-through fox with its joints shown as dots](docs/step-1-bones.png)
 
 If the model has no skeleton, press **Rig it for me**. Leave the type on "work it out from the shape", or say what
 it is: walks on legs (and how many), upright with arms, flies, floats, rolls, or has no limbs. Then drag any joint

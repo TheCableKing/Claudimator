@@ -82,7 +82,7 @@ textarea { flex:1 1 100%; min-height:56px; padding:8px 10px; border:1px solid va
 <body>
 <div id="app">
   <header><span id="tabs" role="tablist" aria-label="Model" style="display:contents"></span><button class="tab" id="addGlb" title="Add a GLB file of your own to edit">+ Add your GLB</button><input type="file" id="glbFile" accept=".glb,model/gltf-binary" hidden><span class="gap"></span>
-    <button class="tab" id="asCame" aria-pressed="false" title="Look at the model as it came, then press again for your version">As it came</button><button class="tab" id="mBone" aria-selected="true">1 Bones</button><button class="tab" id="mSkin" aria-selected="false">2 Skin</button><button class="tab" id="mAnim" aria-selected="false">3 Animate</button></header>
+    <button class="tab" id="asCame" aria-pressed="false" title="Look at the model as it came, then press again for your version">As it came</button><button class="tab" id="mMesh" aria-selected="false">Mesh</button><button class="tab" id="mBone" aria-selected="true">1 Bones</button><button class="tab" id="mSkin" aria-selected="false">2 Skin</button><button class="tab" id="mAnim" aria-selected="false">3 Animate</button></header>
   <div id="stage"><canvas id="c"></canvas><div id="status" role="status" aria-live="polite">Loading…</div><div id="sel"></div><div id="legend" hidden><i style="background:#7db8ff"></i>Where it was put <i style="background:#7fe0a8"></i>Moved by you <i style="background:#ffc24a"></i>Picked</div></div>
   <div id="time">
     <div class="bar">
@@ -124,6 +124,28 @@ textarea { flex:1 1 100%; min-height:56px; padding:8px 10px; border:1px solid va
         <button class="b warn" id="resetClip">Put this action back as it was</button>
       </div>
     </div>
+    <div id="pMesh" hidden>
+      <p class="help">Find holes, faces turned the wrong way, duplicate points and other faults in the mesh, and repair them. Do it before step 1: skin is kept for each point, and a repair changes the points.</p>
+      <p class="help" id="meshNone">This model came with the editor. Add a GLB of your own (+ Add your GLB) to check and repair its mesh.</p>
+      <div class="row" id="fixRow" hidden>
+        <button class="b" id="meshCheck">Check the mesh</button>
+        <button class="b" id="meshShow" aria-pressed="true" hidden title="Open edges in red, edges shared by three or more triangles in orange">Show the problem edges</button>
+        <span class="note" id="meshMsg" aria-live="polite"></span>
+        <div id="meshBox" hidden>
+          <table id="meshTable"><caption>Problems</caption><thead><tr><th scope="col">Problem</th><th scope="col">Before</th><th scope="col">After</th></tr></thead><tbody></tbody></table>
+          <div id="meshOpts" role="group" aria-label="Fixes"><b>Fixes</b>
+            <label><input type="checkbox" data-k="weld" checked> Merge duplicate points (keeps UV seams)</label>
+            <label><input type="checkbox" data-k="clean" checked> Remove triangles with no area, and repeated ones</label>
+            <label><input type="checkbox" data-k="wind" checked> Turn flipped faces</label>
+            <span><label><input type="checkbox" data-k="fill" checked> Fill holes up to</label> <select id="holeEdges" aria-label="Biggest hole to fill"><option value="16">16 edges</option><option value="64" selected>64 edges</option><option value="256">256 edges</option><option value="any">any size</option></select></span>
+            <span><label><input type="checkbox" data-k="specks" checked> Remove loose specks under</label> <select id="speckPct" aria-label="Biggest loose speck to remove, as a share of all triangles"><option value="0.002">0.2 %</option><option value="0.01" selected>1 %</option><option value="0.03">3 %</option><option value="0.1">10 %</option></select> <small>of the triangles</small></span>
+            <span><label for="normMode">Normals</label> <select id="normMode"><option value="fix" selected>fix the wrong ones</option><option value="smooth">make all smooth</option><option value="flat">make all flat</option><option value="keep">leave as they are</option></select></span>
+            <span><label><input type="checkbox" data-k="reduce"> Also reduce triangles to</label> <select id="reducePct" aria-label="Share of triangles to keep"><option value="0.75">75 %</option><option value="0.5" selected>50 %</option><option value="0.25">25 %</option></select></span>
+          </div>
+        </div>
+        <button class="b" id="meshFix" hidden>Repair the mesh</button>
+        <button class="b" id="meshBack" hidden>Put the old mesh back</button></div>
+    </div>
     <div id="pBone">
       <p class="help" id="boneHelp"></p>
       <div class="row"><span class="lab">Bone</span><select id="bone2" aria-label="Bone"></select>
@@ -146,24 +168,6 @@ textarea { flex:1 1 100%; min-height:56px; padding:8px 10px; border:1px solid va
         <div class="sl"><label for="jy">Up</label><input type="range" id="jy" step="0.5"><input type="number" id="jyn" step="0.5" aria-label="Joint up millimeters"></div>
         <div class="sl"><label for="jz">Forward</label><input type="range" id="jz" step="0.5"><input type="number" id="jzn" step="0.5" aria-label="Joint forward millimeters"></div>
       </div>
-      <div class="row" id="fixRow" hidden><span class="lab">The mesh: find holes, faces turned the wrong way, duplicate points and other faults, and repair them</span>
-        <button class="b" id="meshCheck">Check the mesh</button>
-        <button class="b" id="meshShow" aria-pressed="true" hidden title="Open edges in red, edges shared by three or more triangles in orange">Show the problem edges</button>
-        <span class="note" id="meshMsg" aria-live="polite"></span>
-        <div id="meshBox" hidden>
-          <table id="meshTable"><caption>Problems</caption><thead><tr><th scope="col">Problem</th><th scope="col">Before</th><th scope="col">After</th></tr></thead><tbody></tbody></table>
-          <div id="meshOpts" role="group" aria-label="Fixes"><b>Fixes</b>
-            <label><input type="checkbox" data-k="weld" checked> Merge duplicate points (keeps UV seams)</label>
-            <label><input type="checkbox" data-k="clean" checked> Remove triangles with no area, and repeated ones</label>
-            <label><input type="checkbox" data-k="wind" checked> Turn flipped faces</label>
-            <span><label><input type="checkbox" data-k="fill" checked> Fill holes up to</label> <select id="holeEdges" aria-label="Biggest hole to fill"><option value="16">16 edges</option><option value="64" selected>64 edges</option><option value="256">256 edges</option><option value="any">any size</option></select></span>
-            <span><label><input type="checkbox" data-k="specks" checked> Remove loose specks under</label> <select id="speckPct" aria-label="Biggest loose speck to remove, as a share of all triangles"><option value="0.002">0.2 %</option><option value="0.01" selected>1 %</option><option value="0.03">3 %</option><option value="0.1">10 %</option></select> <small>of the triangles</small></span>
-            <span><label for="normMode">Normals</label> <select id="normMode"><option value="fix" selected>fix the wrong ones</option><option value="smooth">make all smooth</option><option value="flat">make all flat</option><option value="keep">leave as they are</option></select></span>
-            <span><label><input type="checkbox" data-k="reduce"> Also reduce triangles to</label> <select id="reducePct" aria-label="Share of triangles to keep"><option value="0.75">75 %</option><option value="0.5" selected>50 %</option><option value="0.25">25 %</option></select></span>
-          </div>
-        </div>
-        <button class="b" id="meshFix" hidden>Repair the mesh</button>
-        <button class="b" id="meshBack" hidden>Put the old mesh back</button></div>
       <div class="row" id="autoRow" hidden><span class="lab">No skeleton yet</span>
         <select id="rigType" aria-label="What kind of body it is"><option value="auto">What it is: work it out from the shape</option><option value="legs">It walks on legs (any number)</option><option value="upright">It stands upright, with arms</option><option value="wings">It flies (wings)</option><option value="float">It floats in the air</option><option value="wheels">It rolls (wheels or a ball)</option><option value="long">It has no limbs (snake, worm, fish, stalk)</option></select>
         <select id="rigLegs" aria-label="How many legs it walks on"><option value="0">Legs: count them for me</option><option value="1">1 leg</option><option value="2">2 legs</option><option value="3">3 legs</option><option value="4">4 legs</option><option value="5">5 legs</option><option value="6">6 legs</option><option value="7">7 legs</option><option value="8">8 legs</option><option value="10">10 legs</option><option value="12">12 legs</option></select>
@@ -2462,7 +2466,7 @@ function dragKey(b0, lane0, tk, k, e) {
   const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); if (moved) { c.tracks[tk].sort((a, z) => a[0] - z[0]); ed().dirty[clipName] = true; endGesture(); save(); } drawAll(); };
   addEventListener('pointermove', mv); addEventListener('pointerup', up); drawAll();
 }
-function drawSel() { $('#sel').textContent = mode === 'anim' ? label(part) : 'Bone: ' + part + (mode === 'bone' && pressed('#mirror') && mirrorOf(part) ? ' (twin: ' + mirrorOf(part) + ')' : ''); drawSliders(); }
+function drawSel() { $('#sel').textContent = mode === 'mesh' ? '' : mode === 'anim' ? label(part) : 'Bone: ' + part + (mode === 'bone' && pressed('#mirror') && mirrorOf(part) ? ' (twin: ' + mirrorOf(part) + ')' : ''); drawSliders(); }
 function drawJoint() {
   const pz = how === 'pose', ps = poseOf(part), mv = pz ? ps.p : ed().bones[part] || [0, 0, 0], put = (id, v, dp) => { if (document.activeElement !== $(id)) $(id).value = v; if (document.activeElement !== $(id + 'n')) $(id + 'n').value = Math.round(v * dp) / dp; };
   'xyz'.split('').forEach((a, i) => { put('#j' + a, mv[i] * 1000, 10); put('#t' + a, ps.r[i], 1); });
@@ -2470,7 +2474,7 @@ function drawJoint() {
   $('#jLab').textContent = pz ? 'Move the part (millimeters; dragging its dot or the arrow keys do this too)' : 'Exact move of the picked joint (millimeters from where it was; arrow keys nudge it too)';
   $('#boneHelp').textContent = pz ? 'Step 1. Pose the part: turn it or move it and its skin comes along, for example a head that should look straight ahead. This is how the body stands from here on, in the Skin and Animate steps too. If the skin creases where it turned, fix that in step 2.' : "Step 1. Drag each joint to where the body really bends. This is the model's skeleton for everything, not for one action. Check from the side too: joints belong inside the body, not on its skin. The skin does not move while you place joints. To turn or move a part with its skin, switch to \"Pose the part\".";
   $('#roleNow').textContent = C.bones[part] && C.bones[part].isBone ? part + ': ' + jobOf(part) : '';
-  const dd = D(), ex = EXPORTS[dd.id]; $('#removeModel').hidden = !dd.uploaded; $('#fixRow').hidden = !dd.uploaded; drawMesh(); $('#autoRow').hidden = !(dd.made && boneNames().length <= 1); $('#fileNote').textContent = (dd.uploaded ? dd.file + ', ' + mb(dd.size) + '. ' + (dd.where === 'asset' ? 'Claude can read this file.' : dd.where === 'browser' ? 'Kept in this browser' + (inClaude ? ' only: Claude cannot read it' + (dd.keepNote ? ' (' + dd.keepNote + ')' : '') + '.' : '.') : dd.where === undefined || dd.where === '' ? (dd.keepNote === undefined ? '' : 'Not kept: add it again next time.') : '') + (dd.speed && (dd.legs || []).length ? ' Walking legs found: ' + dd.legs.length + '. Press "While walking" in Animate to see them step.' : dd.speed ? ' It has no walking legs, but it rolls, flies, floats or swims: press "While walking" in Animate to see it move.' : ' No walking legs found. A leg is two bones in a row (thigh, shin) that end near the floor, one left and one right: add the missing joints in Bones and the walk appears by itself.') + (dd.over ? ' Only the first ' + IMPORT_MAX + ' animations can be edited here; the other ' + dd.over + ' are kept as they are in the file you save.' : '') + (dd.left ? ' ' + dd.left + ' animation tracks of the file are not shown here (size changes, shape keys, parts that are not bones). ' + (dd.made ? 'Shape keys are kept in the file you save; moves of whole parts are not.' : 'They are kept in the file you save.') : '') : '') + (ex ? ' Last saved file: ' + ex.file + ', ' + mb(ex.size) + '.' : '');
+  const dd = D(), ex = EXPORTS[dd.id]; $('#removeModel').hidden = !dd.uploaded; $('#fixRow').hidden = !dd.uploaded; $('#meshNone').hidden = !!dd.uploaded; drawMesh(); $('#autoRow').hidden = !(dd.made && boneNames().length <= 1); $('#fileNote').textContent = (dd.uploaded ? dd.file + ', ' + mb(dd.size) + '. ' + (dd.where === 'asset' ? 'Claude can read this file.' : dd.where === 'browser' ? 'Kept in this browser' + (inClaude ? ' only: Claude cannot read it' + (dd.keepNote ? ' (' + dd.keepNote + ')' : '') + '.' : '.') : dd.where === undefined || dd.where === '' ? (dd.keepNote === undefined ? '' : 'Not kept: add it again next time.') : '') + (dd.speed && (dd.legs || []).length ? ' Walking legs found: ' + dd.legs.length + '. Press "While walking" in Animate to see them step.' : dd.speed ? ' It has no walking legs, but it rolls, flies, floats or swims: press "While walking" in Animate to see it move.' : ' No walking legs found. A leg is two bones in a row (thigh, shin) that end near the floor, one left and one right: add the missing joints in Bones and the walk appears by itself.') + (dd.over ? ' Only the first ' + IMPORT_MAX + ' animations can be edited here; the other ' + dd.over + ' are kept as they are in the file you save.' : '') + (dd.left ? ' ' + dd.left + ' animation tracks of the file are not shown here (size changes, shape keys, parts that are not bones). ' + (dd.made ? 'Shape keys are kept in the file you save; moves of whole parts are not.' : 'They are kept in the file you save.') : '') : '') + (ex ? ' Last saved file: ' + ex.file + ', ' + mb(ex.size) + '.' : '');
   $('#jreset').disabled = !(pz ? ed().pose[part] : ed().bones[part]); $('#jresetAll').disabled = !Object.keys(ed().bones).length && !Object.keys(ed().pose).length; if (document.activeElement !== $('#note')) $('#note').value = ed().note || '';
 }
 function drawAll() {
@@ -4800,7 +4804,7 @@ function drawMesh() {
   $('#meshBox').hidden = $('#meshFix').hidden = !r;
   if (r) { const b = meshBefore && meshBefore.id === d.id ? meshBefore.r : null; meshTable(b || r, b ? r : null); }
   $('#meshBack').hidden = !(meshPrev && meshPrev.id === d.id);
-  if (meshLines) meshLines.visible = !!(mine && mode === 'bone' && pressed('#meshShow') && KK() && meshLines.parent === KK().model);
+  if (meshLines) meshLines.visible = !!(mine && mode === 'mesh' && pressed('#meshShow') && KK() && meshLines.parent === KK().model);
 }
 async function meshCheck(after) { // after: the check that follows a repair, so the one before stays in the table
   if (busy || origOn || !C) return null; const d = D(); if (!d.uploaded) return null; if (!after) meshBefore = null;
@@ -4982,12 +4986,12 @@ function setMode(m) {
   if (C.ent.position.lengthSq() > 0) homeEnt();
   if ((m === 'anim' || (m === 'skin' && sHold)) && KK().stale) applyJoints();
   mode = m; $('#time').hidden = m !== 'anim'; $('#app').classList.toggle('noTime', m !== 'anim'); $('#legend').hidden = m !== 'bone';
-  for (const [id, k] of [['#mBone', 'bone'], ['#mSkin', 'skin'], ['#mAnim', 'anim']]) $(id).setAttribute('aria-selected', m === k);
-  $('#pAnim').hidden = m !== 'anim'; $('#pBone').hidden = m !== 'bone'; $('#pSkin').hidden = m !== 'skin';
+  for (const [id, k] of [['#mMesh', 'mesh'], ['#mBone', 'bone'], ['#mSkin', 'skin'], ['#mAnim', 'anim']]) $(id).setAttribute('aria-selected', m === k);
+  $('#pAnim').hidden = m !== 'anim'; $('#pMesh').hidden = m !== 'mesh'; $('#pBone').hidden = m !== 'bone'; $('#pSkin').hidden = m !== 'skin';
   if (m !== 'anim') { playing = false; C.stopClip(); C.prev = null; holdRest(); if (part === '$body' || !C.bones[part] || !C.bones[part].isBone) part = boneNames()[0]; }
   ctl.enabled = true; ring.visible = false; stroke = null; refreshLook(); drawAll();
 }
-$('#mAnim').onclick = () => setMode('anim'); $('#mBone').onclick = () => setMode('bone'); $('#mSkin').onclick = () => setMode('skin');
+$('#mMesh').onclick = () => setMode('mesh'); $('#mAnim').onclick = () => setMode('anim'); $('#mBone').onclick = () => setMode('bone'); $('#mSkin').onclick = () => setMode('skin');
 addEventListener('keydown', (e) => {
   if (!C || busy) return;
   const typing = /TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName);
@@ -5043,7 +5047,7 @@ renderer.domElement.addEventListener('pointermove', (e) => { if (mode === 'skin'
 renderer.domElement.addEventListener('pointerleave', () => { hoverEv = null; if (!stroke) ring.visible = false; });
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (!C || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 8 || performance.now() - downAt[2] > 500) return;
-  if (mode === 'bone' || (mode === 'skin' && tool !== 'view')) return;
+  if (mode === 'bone' || mode === 'mesh' || (mode === 'skin' && tool !== 'view')) return;
   const hit = dotNear(e); if (hit) selBone(hit);
 });
 
@@ -5091,7 +5095,7 @@ function frame() {
   if (renderer.domElement.width !== Math.round(w * renderer.getPixelRatio()) || renderer.domElement.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); placeHead(); }
   follow(); ctl.update(); placeGiz();
   if (C && C.ent) C.ent.traverse((o) => { const u = o.userData.cut; if (u) { o.updateMatrixWorld(); u.pl.copy(u.src).applyMatrix4(o.matrixWorld); } });
-  if (noMarks || (plain && mode === 'anim')) { const o = [dots, pickDot, helper, giz].filter((x) => x && x.visible); for (const x of o) x.visible = false; renderer.render(scene, cam); for (const x of o) x.visible = true; return; } // pictures of the model alone (checks)
+  if (noMarks || mode === 'mesh' || (plain && mode === 'anim')) { const o = [dots, pickDot, helper, giz].filter((x) => x && x.visible); for (const x of o) x.visible = false; renderer.render(scene, cam); for (const x of o) x.visible = true; return; } // pictures of the model alone (checks)
   renderer.render(scene, cam);
 }
 // The camera keeps the model in the same place in the picture wherever it goes: walking off, flying up, knocked away.

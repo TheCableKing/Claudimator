@@ -230,8 +230,8 @@ const rigAndRead = (wheelX) =>
       await add(pg, path.join(__dirname, 'out', 'broken.glb'));
       const m = await pg.evaluate(async () => {
         const E = window.__ed, q = (s) => document.querySelector(s), say = () => q('#meshMsg').textContent;
-        E.setMode('bone');
-        const out = { note: say(), offered: !q('#fixRow').hidden };
+        E.setMode('mesh');
+        const out = { note: say(), offered: !q('#fixRow').hidden && !q('#pMesh').hidden && q('#pBone').hidden && q('#mMesh').getAttribute('aria-selected') === 'true' };
         const r1 = await E.meshCheck();
         out.found = r1 && { flipped: r1.flippedFaces, holes: r1.holesFillable, specks: r1.specks, dup: r1.duplicatePoints, normals: r1.normalsTurned };
         out.lines = r1 ? r1.lines.open.length / 6 : -1;
