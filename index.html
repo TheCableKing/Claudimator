@@ -1857,6 +1857,7 @@ async function addGlb(file) {
     if (gone) meshSay('It had ' + nf(gone) + (gone === 1 ? ' point' : ' points') + ' with broken numbers, which would have kept it from opening: they were taken out, with the triangles on them. Check the mesh for anything else.', id);
   } catch (e) { lock(false, 'Could not open ' + fname + ': ' + why(e) + '.'); return false; }
   lock(false); await pick(DATA.creatures.indexOf(d)); if (!cache[d.id]) { dropEntry(d); return false; }
+  setMode('mesh'); // a new file is checked before it is rigged
   keepFile(d, file); return true;
 }
 // the file itself is kept where Claude can read it; if that cannot be, in this browser
