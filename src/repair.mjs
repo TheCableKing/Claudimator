@@ -6,9 +6,11 @@
 //   checkMesh(J, bin, opt)  -> report (counts, and the open and bad edges as line segments in model space)
 //   repairMesh(J, bin, opt) -> { J, bin, fixed } with the fixed parts written as new data at the end of bin;
 //                              the caller drops the data nothing uses any more.
-// opt: weld, clean (zero-area and repeated triangles), wind (flipped faces), fill (holes), specks, normals: each
-// true unless set to false; holeMax: the longest hole filled, as a share of the model's size (0.15); speckPct: the
-// most triangles a loose speck has, as a share of all (0.01).
+// opt: weld, clean (zero-area and repeated triangles), wind (flipped faces), fill (holes), specks: each true unless
+// set to false; holeEdges: the most edges round a hole that is filled (64; Infinity for any size); speckPct: the
+// most triangles a loose speck has, as a share of all (0.01); normals: 'fix' (the ones pointing in; the default, or
+// true), 'smooth' (all worked out again, smooth), 'flat' (every triangle its own normal) or 'keep' (or false);
+// reduce: the share of triangles to keep (0.5 halves them), by folding edges whose loss changes the shape least.
 export function checkMesh(J, bin, opt) {
   return meshWork(J, bin, opt || {}, false);
 }
@@ -17,7 +19,9 @@ export function repairMesh(J, bin, opt) {
 }
 function meshWork(J, bin, opt, apply) {
   const on = k => opt[k] !== false,
-    holeMax = opt.holeMax == null ? 0.15 : opt.holeMax,
+    holeEdges = opt.holeEdges == null ? 64 : opt.holeEdges,
+    nMode = opt.normals === false || opt.normals === 'keep' ? 'keep' : opt.normals === 'smooth' || opt.normals === 'flat' ? opt.normals : 'fix',
+    reduce = opt.reduce > 0 && opt.reduce < 1 ? opt.reduce : 1,
     speckPct = opt.speckPct == null ? 0.01 : opt.speckPct;
   const CB = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 },
     NCO = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
@@ -478,7 +482,7 @@ function meshWork(J, bin, opt, apply) {
         done.add(v);
         ring.push(e);
         v = e[0];
-        if (ring.length > 100000) {
+          if (ring.length > 100000) {
           ok = false;
           break;
         }
@@ -494,12 +498,7 @@ function meshWork(J, bin, opt, apply) {
           lv = p.idx[f + e[2]];
         return [p.Wp[lv * 3], p.Wp[lv * 3 + 1], p.Wp[lv * 3 + 2]];
       });
-      let per = 0;
-      for (let i = 0; i < P3.length; i++) {
-        const a = P3[i], b = P3[(i + 1) % P3.length];
-        per += Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-      }
-      if (ring.some(e => TP[e[1]] !== owner) || per > diag * holeMax || ring.length > 200) {
+      if (ring.some(e => TP[e[1]] !== owner) || ring.length > holeEdges) {
         holesOpen++;
         continue;
       }
@@ -568,8 +567,33 @@ function meshWork(J, bin, opt, apply) {
       any = true;
       for (let c = 0; c < 3; c++) F[v * 3 + c] = acc[v * 3 + c] / m;
     }
-    if (any && (on('normals') || !apply)) p.newN = F;
+    if (any && (nMode === 'fix' || !apply)) p.newN = F;
   }
+  // fewer triangles, before normals are worked out again for what is left
+  if (apply && reduce < 1) for (const p of prims) p.tris = fold(p, Math.max(1, Math.round(p.tris.length * reduce)));
+  // all normals worked out again, smooth: points at one place in a part share one normal, so UV seams do not show
+  if (apply && nMode === 'smooth')
+    for (const p of prims) {
+      const P = p.P, byPos = new Map(), N = new Float64Array(p.n * 3);
+      for (const [a, b, c] of p.tris) {
+        const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+        const vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
+        const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+        for (const v of [a, b, c]) {
+          const k = p.pid[v];
+          let s = byPos.get(k);
+          if (!s) byPos.set(k, (s = [0, 0, 0]));
+          s[0] += n[0];
+          s[1] += n[1];
+          s[2] += n[2];
+        }
+      }
+      for (let v = 0; v < p.n; v++) {
+        const s = byPos.get(p.pid[v]) || [0, 1, 0], m = Math.hypot(s[0], s[1], s[2]) || 1;
+        for (let c = 0; c < 3; c++) N[v * 3 + c] = s[c] / m;
+      }
+      p.newN = N;
+    }
 
   // ---- the edges to show: open (red) and shared by three or more (orange) ----
   const report = {
@@ -623,7 +647,11 @@ function meshWork(J, bin, opt, apply) {
     badEdges,
     specks: on('specks') ? specks.size : 0,
     speckTriangles: on('specks') ? speckTris : 0,
-    normalsTurned: on('normals') ? normalsTurned : 0,
+    normalsTurned: nMode === 'fix' ? normalsTurned : 0,
+    normals: nMode,
+    reduced: reduce < 1,
+    trianglesBefore: 0,
+    trianglesAfter: 0,
     partsWritten: 0
   };
   const chunks = [];
@@ -671,9 +699,11 @@ function meshWork(J, bin, opt, apply) {
       }
     return Object.assign({}, d, { u8: out });
   };
+  for (const p of prims) fixed.trianglesAfter += p.tris.length;
+  fixed.trianglesBefore = T;
   prims.forEach(p => {
     const old = p.idx.length / 3;
-    let changed = p.tris.length !== old || !!p.newN;
+    let changed = p.tris.length !== old || !!p.newN || nMode === 'flat';
     if (!changed)
       for (let i = 0; i < old && !changed; i++) {
         const tr = p.tris[i];
@@ -682,24 +712,42 @@ function meshWork(J, bin, opt, apply) {
     if (!changed) return;
     fixed.partsWritten++;
     if (!p.tris.length) return (p.gone = true); // nothing left of it: the part goes
-    const used = new Uint8Array(p.n);
-    for (const tr of p.tris) for (const v of tr) used[v] = 1;
-    const keep = [],
+    let keep = [],
       map = new Int32Array(p.n).fill(-1);
-    for (let v = 0; v < p.n; v++) if (used[v]) map[v] = keep.push(v) - 1;
+    if (nMode === 'flat') {
+      // every corner its own point, and every point the normal of its triangle
+      const F = new Float64Array(p.tris.length * 9), P = p.P;
+      p.tris = p.tris.map(([a, b, c], i) => {
+        const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+        const vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, m = Math.hypot(nx, ny, nz) || 1;
+        for (let k = 0; k < 3; k++) F.set([nx / m, ny / m, nz / m], (i * 3 + k) * 3);
+        keep.push(a, b, c);
+        return [i * 3, i * 3 + 1, i * 3 + 2];
+      });
+      map = null;
+      p.newN = F;
+    } else {
+      const used = new Uint8Array(p.n);
+      for (const tr of p.tris) for (const v of tr) used[v] = 1;
+      for (let v = 0; v < p.n; v++) if (used[v]) map[v] = keep.push(v) - 1;
+    }
     const attrs = Object.assign({}, p.attrs);
+    let ownN = null; // normals already one for each point written (flat)
     if (p.newN) {
       const N = p.attrs.NORMAL,
-        enc = N && N.comps === 3 ? encodeN(N, p.newN) : null;
+        enc = N && N.comps === 3 && nMode !== 'flat' ? encodeN(N, p.newN) : null;
       if (enc) attrs.NORMAL = enc;
       else {
         const f = new Float32Array(p.newN),
           u8 = new Uint8Array(f.buffer);
         attrs.NORMAL = { u8, es: 12, comps: 3, ct: 5126, normalized: false, type: 'VEC3' };
+        if (nMode === 'flat') ownN = attrs.NORMAL;
       }
     }
-    const pr = p.pr;
-    for (const name in attrs) pr.attributes[name] = writeAttr(attrs[name], keep, name);
+    const pr = p.pr,
+      seq = ownN ? keep.map((v, i) => i) : null;
+    for (const name in attrs) pr.attributes[name] = writeAttr(attrs[name], ownN && name === 'NORMAL' ? seq : keep, name);
     if (pr.targets) pr.targets = p.targets.map(t => {
       const o = {};
       for (const name in t) o[name] = writeAttr(t[name], keep, name);
@@ -709,9 +757,9 @@ function meshWork(J, bin, opt, apply) {
       big32 = keep.length > 65535,
       ix = big32 ? new Uint32Array(n) : new Uint16Array(n);
     p.tris.forEach((tr, i) => {
-      ix[i * 3] = map[tr[0]];
-      ix[i * 3 + 1] = map[tr[1]];
-      ix[i * 3 + 2] = map[tr[2]];
+      ix[i * 3] = map ? map[tr[0]] : tr[0];
+      ix[i * 3 + 1] = map ? map[tr[1]] : tr[1];
+      ix[i * 3 + 2] = map ? map[tr[2]] : tr[2];
     });
     pr.indices = J.accessors.push({ bufferView: put(new Uint8Array(ix.buffer), 34963), componentType: big32 ? 5125 : 5123, count: n, type: 'SCALAR' }) - 1;
   });
@@ -796,6 +844,161 @@ function dropUnused(J, bin) {
   J.bufferViews = views;
   J.buffers[0].byteLength = nb.length;
   return nb;
+}
+
+// Fewer triangles: an edge is folded by moving one of its ends onto the other, cheapest first (by how far the
+// surface moves, the planes of the triangles round each point added up). Only points with one set of values (not
+// on a UV seam or hard edge) and not on an open or shared edge are moved, so no point is made up and every point
+// left keeps all it had. A fold that would turn a triangle over or join two surfaces is not made.
+function fold(p, want) {
+  const tris = p.tris.map(t => t.slice()),
+    P = p.P;
+  let alive = tris.length;
+  if (alive <= want) return tris;
+  // points at one place are one corner (g); a corner with more than one point is a seam
+  const gOf = new Map(),
+    g = new Int32Array(p.n).fill(-1),
+    pts = [];
+  for (const t of tris)
+    for (const v of t) {
+      if (g[v] >= 0) continue;
+      let k = gOf.get(p.pid[v]);
+      if (k === undefined) gOf.set(p.pid[v], (k = pts.length)), pts.push([]);
+      g[v] = k;
+      pts[k].push(v);
+    }
+  const G = pts.length,
+    triOf = Array.from({ length: G }, () => []),
+    dead = new Uint8Array(tris.length),
+    gone = new Uint8Array(G),
+    ver = new Int32Array(G),
+    lock = new Uint8Array(G),
+    Q = new Float64Array(G * 10),
+    pos = k => pts[k][0];
+  const edges = new Map();
+  tris.forEach((t, i) => {
+    for (let s = 0; s < 3; s++) {
+      const a = g[t[s]], b = g[t[(s + 1) % 3]], key = a < b ? a * G + b : b * G + a;
+      edges.set(key, (edges.get(key) || 0) + 1);
+    }
+    for (const v of t) triOf[g[v]].push(i);
+    // the triangle's plane, by its area, into each corner's sum
+    const [a, b, c] = t, ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+    const vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const m = Math.hypot(nx, ny, nz);
+    if (!(m > 0)) return;
+    const w = m / 2;
+    nx /= m;
+    ny /= m;
+    nz /= m;
+    const d = -(nx * P[a * 3] + ny * P[a * 3 + 1] + nz * P[a * 3 + 2]),
+      q = [nx * nx, nx * ny, nx * nz, nx * d, ny * ny, ny * nz, ny * d, nz * nz, nz * d, d * d];
+    for (const v of t) for (let k = 0; k < 10; k++) Q[g[v] * 10 + k] += q[k] * w;
+  });
+  for (const [key, n] of edges)
+    if (n !== 2) {
+      lock[Math.floor(key / G)] = 1;
+      lock[key % G] = 1;
+    }
+  for (let k = 0; k < G; k++) if (pts[k].length > 1) lock[k] = 1;
+  const cost = (u, v) => {
+    const q = Q.subarray(u * 10, u * 10 + 10), r = Q.subarray(v * 10, v * 10 + 10), i = pos(v) * 3;
+    const x = P[i], y = P[i + 1], z = P[i + 2], A = k => q[k] + r[k];
+    return A(0) * x * x + 2 * A(1) * x * y + 2 * A(2) * x * z + 2 * A(3) * x + A(4) * y * y + 2 * A(5) * y * z + 2 * A(6) * y + A(7) * z * z + 2 * A(8) * z + A(9);
+  };
+  // a heap of folds: [cost, from, to, from's version, to's version]
+  const H = [];
+  const push = (u, v) => {
+    if (lock[u] || gone[u] || gone[v] || u === v) return;
+    H.push([cost(u, v), u, v, ver[u], ver[v]]);
+    let i = H.length - 1;
+    while (i > 0) {
+      const j = (i - 1) >> 1;
+      if (H[j][0] <= H[i][0]) break;
+      [H[i], H[j]] = [H[j], H[i]];
+      i = j;
+    }
+  };
+  const pop = () => {
+    const top = H[0], last = H.pop();
+    if (H.length) {
+      H[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = i * 2 + 1, r = l + 1;
+        let m = i;
+        if (l < H.length && H[l][0] < H[m][0]) m = l;
+        if (r < H.length && H[r][0] < H[m][0]) m = r;
+        if (m === i) break;
+        [H[i], H[m]] = [H[m], H[i]];
+        i = m;
+      }
+    }
+    return top;
+  };
+  const around = u => {
+    const out = new Set();
+    for (const i of triOf[u]) if (!dead[i]) for (const v of tris[i]) if (g[v] !== u) out.add(g[v]);
+    return out;
+  };
+  for (const [key] of edges) {
+    const a = Math.floor(key / G), b = key % G;
+    push(a, b);
+    push(b, a);
+  }
+  const nrm = (a, b, c) => {
+    const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+    const vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
+    return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+  };
+  while (alive > want && H.length) {
+    const [, u, v, vu, vv] = pop();
+    if (gone[u] || gone[v] || ver[u] !== vu || ver[v] !== vv) continue;
+    const nu = around(u);
+    if (!nu.has(v)) continue;
+    // the two surfaces meet only along the edge: the corners next to both are the two across it
+    const nv = around(v);
+    let common = 0;
+    for (const w of nu) if (nv.has(w)) common++;
+    if (common !== 2) continue;
+    // the point the triangles round u will use at v: the one in a triangle on the edge
+    let pv = -1;
+    for (const i of triOf[u]) if (!dead[i] && tris[i].some(x => g[x] === v)) pv = tris[i].find(x => g[x] === v);
+    if (pv < 0) continue;
+    // no triangle may turn over
+    let ok = true;
+    for (const i of triOf[u]) {
+      if (dead[i] || tris[i].some(x => g[x] === v)) continue;
+      const t = tris[i], o = nrm(t[0], t[1], t[2]), n2 = t.map(x => (g[x] === u ? pv : x)), n = nrm(n2[0], n2[1], n2[2]);
+      // nor become a sliver: its area against its longest edge, so no corner closes up to a line
+      const len2 = (x, y) => (P[x * 3] - P[y * 3]) ** 2 + (P[x * 3 + 1] - P[y * 3 + 1]) ** 2 + (P[x * 3 + 2] - P[y * 3 + 2]) ** 2,
+        e2 = Math.max(len2(n2[0], n2[1]), len2(n2[1], n2[2]), len2(n2[2], n2[0]));
+      if (o[0] * n[0] + o[1] * n[1] + o[2] * n[2] <= 0.2 * Math.hypot(...o) * Math.hypot(...n) || Math.hypot(...n) < 0.05 * e2) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+    for (const i of triOf[u]) {
+      if (dead[i]) continue;
+      if (tris[i].some(x => g[x] === v)) {
+        dead[i] = 1;
+        alive--;
+        continue;
+      }
+      tris[i] = tris[i].map(x => (g[x] === u ? pv : x));
+      triOf[v].push(i);
+    }
+    gone[u] = 1;
+    for (let k = 0; k < 10; k++) Q[v * 10 + k] += Q[u * 10 + k];
+    ver[v]++;
+    for (const w of around(v)) {
+      push(v, w);
+      push(w, v);
+    }
+  }
+  return tris.filter((t, i) => !dead[i]);
 }
 
 // a ring of points in space, cut into triangles that keep its turn; null if it folds over itself

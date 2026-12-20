@@ -119,6 +119,40 @@ need(uvAcc && uvAcc.count === again.points - 8, 'every point kept its UVs (' + (
 fs.mkdirSync(path.join(ROOT, 'test/out'), { recursive: true });
 fs.writeFileSync(path.join(ROOT, 'test/out/repaired.glb'), file);
 
+// the choices: hole size, normals, fewer triangles
+const floatsOf = (J, bin, ai) => {
+  const a = J.accessors[ai], bv = J.bufferViews[a.bufferView], n = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type], st = bv.byteStride || n * 4;
+  const dv = new DataView(bin.buffer, bin.byteOffset), out = new Float64Array(a.count * n);
+  for (let i = 0; i < a.count; i++) for (let c = 0; c < n; c++) out[i * n + c] = dv.getFloat32((bv.byteOffset || 0) + (a.byteOffset || 0) + i * st + c * 4, true);
+  return out;
+};
+{
+  const small = repairMesh(JSON.parse(JSON.stringify(J)), bin, { holeEdges: 3 });
+  need(small.fixed.holesFilled === 0 && small.fixed.holesLeftOpen === 1, 'with holes up to 3 edges, the 4-edge hole is left open (' + small.fixed.holesFilled + ' filled)');
+  const sm = repairMesh(JSON.parse(JSON.stringify(J)), bin, { normals: 'smooth' }), pr = sm.J.meshes[0].primitives[0];
+  const P = floatsOf(sm.J, sm.bin, pr.attributes.POSITION), N = floatsOf(sm.J, sm.bin, pr.attributes.NORMAL);
+  let worst = 1;
+  for (let i = 0; i < P.length / 3; i++) { const x = P[i * 3], y = P[i * 3 + 1] - 1.2, z = P[i * 3 + 2], m = Math.hypot(x, y, z); worst = Math.min(worst, (x * N[i * 3] + y * N[i * 3 + 1] + z * N[i * 3 + 2]) / m); }
+  need(worst > 0.98 && (await validate(join(sm.J, sm.bin))).err === 0, 'smooth normals: every normal of the sphere points straight out (worst ' + worst.toFixed(3) + ')');
+  const fl = repairMesh(JSON.parse(JSON.stringify(J)), bin, { normals: 'flat' }), pf = fl.J.meshes[0].primitives[0];
+  const nPts = fl.J.accessors[pf.attributes.POSITION].count, nTri = fl.J.accessors[pf.indices].count / 3, box = fl.J.meshes[1].primitives[0];
+  need(nPts === nTri * 3 && box.attributes.NORMAL !== undefined && (await validate(join(fl.J, fl.bin))).err === 0, 'flat normals: every triangle has its own three points, and the box gets normals too (' + nPts + ' points, ' + nTri + ' triangles)');
+  // halve the repaired sphere
+  const fixedOnce = repairMesh(JSON.parse(JSON.stringify(J)), bin), half = repairMesh(JSON.parse(JSON.stringify(fixedOnce.J)), fixedOnce.bin, { reduce: 0.5 });
+  const h2 = checkMesh(half.J, half.bin), before = checkMesh(fixedOnce.J, fixedOnce.bin).triangles, vh = await validate(join(half.J, half.bin));
+  const hp = half.J.meshes[0].primitives[0], HP = floatsOf(half.J, half.bin, hp.attributes.POSITION);
+  let off = 0; for (let i = 0; i < HP.length / 3; i++) off = Math.max(off, Math.abs(Math.hypot(HP[i * 3], HP[i * 3 + 1] - 1.2, HP[i * 3 + 2]) - 1));
+  need(h2.triangles <= before * 0.55 && h2.triangles >= before * 0.4, 'fewer triangles: the sphere goes from ' + before + ' to ' + h2.triangles);
+  need(vh.err === 0 && !h2.openEdges && !h2.flippedFaces && !h2.badEdges, 'fewer triangles: the file is valid, and no holes, flipped faces or shared edges were made (' + JSON.stringify({ open: h2.openEdges, flipped: h2.flippedFaces, bad: h2.badEdges }) + ')');
+  need(off < 1e-6 && floatsOf(half.J, half.bin, hp.attributes.TEXCOORD_0).length / 2 === HP.length / 3, 'fewer triangles: every point left is one the sphere had, with its UVs');
+}
+{
+  const { J: Jf, bin: bf } = parts(new Uint8Array(fs.readFileSync(path.join(ROOT, 'test/out/a-fox.glb')).length ? fs.readFileSync(path.join(ROOT, 'test/out/a-fox.glb')) : fs.readFileSync(path.join(ROOT, 'samples/fox.glb'))));
+  const t0 = Date.now(), o = repairMesh(Jf, bf, { reduce: 0.5 }), c = checkMesh(o.J, o.bin), vf = await validate(join(o.J, o.bin)), pr = o.J.meshes[0].primitives[0];
+  need(vf.err === 0 && c.triangles <= o.fixed.trianglesBefore * 0.55 && !c.flippedFaces && !c.badEdges && c.openEdges === 0, 'fewer triangles on the fox: ' + o.fixed.trianglesBefore + ' to ' + c.triangles + ' in ' + (Date.now() - t0) + ' ms, valid, nothing broken' + (vf.err ? ' (' + vf.first + ')' : ''));
+  need(!fs.existsSync(path.join(ROOT, 'test/out/a-fox.glb')) || (pr.attributes.JOINTS_0 !== undefined && pr.attributes.WEIGHTS_0 !== undefined && (o.J.animations || []).length > 0), 'fewer triangles on the rigged fox: skin weights and animation kept');
+}
+
 // a part of only a speck goes, and the file stays valid
 {
   const B = broken(), J2 = B.J;

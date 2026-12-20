@@ -43,7 +43,17 @@ header .gap { flex:1 1 auto; }
 #head { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--go); pointer-events:none; }
 #tlwrap { position:relative; }
 #panel { background:var(--panel); border-top:1px solid var(--line); padding:10px; padding-bottom:max(10px, env(safe-area-inset-bottom)); max-height:30dvh; overflow-y:auto; }
-.row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px; } #meshFixes:not([hidden]) { display:contents; }
+.row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px; }
+#meshBox { flex:0 0 100%; display:grid; gap:8px; }
+#meshTable { border-collapse:collapse; font-size:13px; width:100%; }
+#meshTable caption { text-align:left; font-weight:600; padding-bottom:4px; }
+#meshTable th, #meshTable td { padding:3px 6px; border-bottom:1px solid #343b40; text-align:right; }
+#meshTable th:first-child, #meshTable td:first-child { text-align:left; }
+#meshTable th { color:var(--dim); font-weight:normal; }
+#meshTable td.bad { color:#ff8a7a; } #meshTable td.ok { color:#8fd19e; } #meshTable tr.sum td { font-weight:600; border-bottom:0; }
+#meshOpts { display:grid; gap:6px; font-size:13px; }
+#meshOpts select { min-height:32px; padding:4px 6px; } #meshOpts small { color:var(--dim); }
+#meshOpts input[type=checkbox] { accent-color:var(--go); width:16px; height:16px; vertical-align:-3px; }
 .lab { flex:0 0 100%; color:var(--dim); font-size:12px; margin-bottom:-2px; }
 button.b, select, input[type=text], input[type=number] { padding:8px 10px; min-height:38px; border:1px solid var(--line); border-radius:8px; background:#2f353a; color:var(--ink); font:inherit; }
 button.b { cursor:pointer; } button.b:hover { border-color:#6a747b; }
@@ -140,7 +150,18 @@ textarea { flex:1 1 100%; min-height:56px; padding:8px 10px; border:1px solid va
         <button class="b" id="meshCheck">Check the mesh</button>
         <button class="b" id="meshShow" aria-pressed="true" hidden title="Open edges in red, edges shared by three or more triangles in orange">Show the problem edges</button>
         <span class="note" id="meshMsg" aria-live="polite"></span>
-        <span id="meshFixes" hidden><button class="b" data-k="weld" aria-pressed="true">Merge duplicate points</button><button class="b" data-k="clean" aria-pressed="true">Remove triangles with no area or repeated</button><button class="b" data-k="wind" aria-pressed="true">Turn flipped faces</button><button class="b" data-k="fill" aria-pressed="true">Fill small holes</button><button class="b" data-k="specks" aria-pressed="true">Remove loose specks</button><button class="b" data-k="normals" aria-pressed="true">Fix normals</button></span>
+        <div id="meshBox" hidden>
+          <table id="meshTable"><caption>Problems</caption><thead><tr><th scope="col">Problem</th><th scope="col">Before</th><th scope="col">After</th></tr></thead><tbody></tbody></table>
+          <div id="meshOpts" role="group" aria-label="Fixes"><b>Fixes</b>
+            <label><input type="checkbox" data-k="weld" checked> Merge duplicate points (keeps UV seams)</label>
+            <label><input type="checkbox" data-k="clean" checked> Remove triangles with no area, and repeated ones</label>
+            <label><input type="checkbox" data-k="wind" checked> Turn flipped faces</label>
+            <span><label><input type="checkbox" data-k="fill" checked> Fill holes up to</label> <select id="holeEdges" aria-label="Biggest hole to fill"><option value="16">16 edges</option><option value="64" selected>64 edges</option><option value="256">256 edges</option><option value="any">any size</option></select></span>
+            <span><label><input type="checkbox" data-k="specks" checked> Remove loose specks under</label> <select id="speckPct" aria-label="Biggest loose speck to remove, as a share of all triangles"><option value="0.002">0.2 %</option><option value="0.01" selected>1 %</option><option value="0.03">3 %</option><option value="0.1">10 %</option></select> <small>of the triangles</small></span>
+            <span><label for="normMode">Normals</label> <select id="normMode"><option value="fix" selected>fix the wrong ones</option><option value="smooth">make all smooth</option><option value="flat">make all flat</option><option value="keep">leave as they are</option></select></span>
+            <span><label><input type="checkbox" data-k="reduce"> Also reduce triangles to</label> <select id="reducePct" aria-label="Share of triangles to keep"><option value="0.75">75 %</option><option value="0.5" selected>50 %</option><option value="0.25">25 %</option></select></span>
+          </div>
+        </div>
         <button class="b" id="meshFix" hidden>Repair the mesh</button>
         <button class="b" id="meshBack" hidden>Put the old mesh back</button></div>
       <div class="row" id="autoRow" hidden><span class="lab">No skeleton yet</span>
@@ -1155,7 +1176,7 @@ const rigSay = (t) => { $('#rigMsg').textContent = t || ''; };
 // The mesh is checked from the file itself, and a repair writes a new file that takes the old one's place: the
 // model is loaded again from it. Skin is kept per point, and a repair changes the points, so it is for a mesh with
 // no skin made or painted here yet.
-let meshRep = null, meshLines = null, meshPrev = null; // meshRep: the last check {id, r}; meshPrev: the file before the last repair {id, buf}
+let meshRep = null, meshLines = null, meshPrev = null, meshBefore = null; // meshRep: the last check {id, r}; meshPrev: the file before the last repair {id, buf}; meshBefore: the check before that repair {id, r}
 const meshNotes = {}; // what was last said about each model's mesh
 const meshSay = (t, id) => { id = id || (cur >= 0 && D() ? D().id : ''); meshNotes[id] = t || ''; if (cur >= 0 && D() && D().id === id) $('#meshMsg').textContent = t || ''; };
 const nf = (n) => n.toLocaleString('en-US');
@@ -1169,6 +1190,8 @@ function meshText(r, f) {
     if (f.holesFilled) out.push('filled ' + pl(f.holesFilled, 'hole', 'holes'));
     if (f.specks) out.push('removed ' + pl(f.specks, 'loose speck', 'loose specks') + ' (' + pl(f.speckTriangles, 'triangle', 'triangles') + ')');
     if (f.normalsTurned) out.push('fixed ' + pl(f.normalsTurned, 'normal', 'normals'));
+    if (f.normals === 'smooth' || f.normals === 'flat') out.push('made every normal ' + f.normals);
+    if (f.reduced) out.push('reduced the triangles from ' + nf(f.trianglesBefore) + ' to ' + nf(f.trianglesAfter));
     return out.length ? 'Repaired: ' + out.join(', ') + '.' : 'There was nothing to change.';
   }
   if (r.brokenPoints) out.push(pl(r.brokenPoints, 'point', 'points') + ' with broken numbers');
@@ -1188,19 +1211,44 @@ function meshText(r, f) {
   return t;
 }
 const meshFixable = (r) => !!r && !!(r.brokenPoints || r.duplicatePoints || r.zeroAreaTriangles || r.repeatedTriangles || r.flippedFaces || r.holesFillable || r.specks || r.normalsTurned);
+// the fixes as set in the panel, in the form repairMesh and checkMesh read
+function meshOpt() {
+  const o = {}; for (const c of $('#meshOpts').querySelectorAll('input[data-k]')) o[c.dataset.k] = c.checked;
+  const h = $('#holeEdges').value; o.holeEdges = h === 'any' ? Infinity : +h; o.speckPct = +$('#speckPct').value;
+  o.normals = $('#normMode').value; o.reduce = o.reduce ? +$('#reducePct').value : 1; return o;
+}
+// the rows of the problems table: [what, count]
+const MESH_ROWS = [
+  ['Holes', (r) => r.holesFillable + r.holesLeftOpen], ['Open edges', (r) => r.openEdges], ['Edges shared by 3 or more triangles', (r) => r.badEdges],
+  ['Flipped faces', (r) => r.flippedFaces], ['Duplicate points', (r) => r.duplicatePoints], ['Triangles with no area', (r) => r.zeroAreaTriangles],
+  ['Repeated triangles', (r) => r.repeatedTriangles], ['Loose specks', (r) => r.specks], ['Normals pointing the wrong way', (r) => r.normalsTurned],
+  ['Points with broken numbers', (r) => r.brokenPoints]];
+const meshToLook = (r) => MESH_ROWS.reduce((n, [, f]) => n + (f(r) || 0), 0);
+function meshTable(before, after) {
+  const tb = $('#meshTable').tBodies[0], cell = (n, cls) => { const td = document.createElement('td'); td.textContent = n == null ? '–' : nf(n); if (cls) td.className = cls; return td; };
+  tb.textContent = '';
+  const row = (name, b, a, sum) => {
+    const tr = document.createElement('tr'), th = document.createElement('td'); th.textContent = name; tr.append(th, cell(b, b ? 'bad' : ''), cell(a, a == null ? '' : a ? 'bad' : b ? 'ok' : ''));
+    if (sum) tr.className = 'sum'; tb.append(tr);
+  };
+  for (const [name, f] of MESH_ROWS) row(name, f(before) || 0, after ? f(after) || 0 : null);
+  const tr = document.createElement('tr'), th = document.createElement('td'); th.textContent = 'Triangles'; tr.append(th, cell(before.triangles), cell(after ? after.triangles : null)); tb.append(tr);
+  row('To look at', meshToLook(before), after ? meshToLook(after) : null, true);
+}
 function dropMeshLines() { if (!meshLines) return; meshLines.removeFromParent(); meshLines.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); meshLines = null; }
 function drawMesh() {
   const d = D(), mine = !!meshRep && meshRep.id === d.id, r = mine ? meshRep.r : null;
   $('#meshMsg').textContent = meshNotes[d.id] || '';
   $('#meshShow').hidden = !(r && (r.lines.open.length || r.lines.bad.length));
-  $('#meshFixes').hidden = $('#meshFix').hidden = !meshFixable(r);
+  $('#meshBox').hidden = $('#meshFix').hidden = !r;
+  if (r) { const b = meshBefore && meshBefore.id === d.id ? meshBefore.r : null; meshTable(b || r, b ? r : null); }
   $('#meshBack').hidden = !(meshPrev && meshPrev.id === d.id);
   if (meshLines) meshLines.visible = !!(mine && mode === 'bone' && pressed('#meshShow') && KK() && meshLines.parent === KK().model);
 }
-async function meshCheck() {
-  if (busy || origOn || !C) return null; const d = D(); if (!d.uploaded) return null;
+async function meshCheck(after) { // after: the check that follows a repair, so the one before stays in the table
+  if (busy || origOn || !C) return null; const d = D(); if (!d.uploaded) return null; if (!after) meshBefore = null;
   lock(true, 'Checking the mesh…'); await new Promise((res) => setTimeout(res, 30)); let r = null;
-  try { const buf = await getBytes(d), { J, bin } = glbParts(buf), t0 = performance.now(); r = checkMesh(J, bin); r.ms = performance.now() - t0; }
+  try { const buf = await getBytes(d), { J, bin } = glbParts(buf), t0 = performance.now(); r = checkMesh(J, bin, meshOpt()); r.ms = performance.now() - t0; }
   catch (e) { lock(false, ''); meshSay('The mesh could not be checked: ' + why(e) + '.'); return null; }
   lock(false, ''); meshRep = { id: d.id, r }; dropMeshLines();
   const g = new THREE.Group(); g.name = 'mesh problems';
@@ -1223,22 +1271,23 @@ const skinHere = (d) => (d.made && boneNames().length > 1) || Object.keys(SKINDO
 async function meshFix() {
   if (busy || origOn || !C) return null; const d = D(); if (!d.uploaded) return null;
   if (skinHere(d)) return meshSay('Repair works on the mesh before it has skin made or painted here, because skin is kept for each point and a repair changes the points. Press Undo until the bones and paint are gone (or remove the bones you added), repair, then rig it again.'), null;
-  const opt = {}; for (const b of $('#meshFixes').children) opt[b.dataset.k] = b.getAttribute('aria-pressed') === 'true';
+  const opt = meshOpt(), was = meshRep && meshRep.id === d.id ? meshRep.r : null;
   lock(true, 'Repairing the mesh…'); await new Promise((res) => setTimeout(res, 30)); let out = null;
   try {
     const buf = await getBytes(d), { J, bin } = glbParts(buf.slice(0)); out = repairMesh(J, bin, opt);
     if (!out.fixed.partsWritten) { lock(false, ''); meshSay(meshText(null, out.fixed)); return out.fixed; }
     const u8 = glbJoin(out.J, out.bin), nb = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength), g = await parseGlb(nb, true);
     meshPrev = { id: d.id, buf }; await meshSwap(d, nb, g);
+    let r0 = was; if (!r0) { const pp = glbParts(buf.slice(0)); r0 = checkMesh(pp.J, pp.bin, opt); } meshBefore = { id: d.id, r: r0 };
   } catch (e) { lock(false, ''); meshSay('The mesh could not be repaired: ' + why(e) + '.'); return null; }
-  lock(false, ''); const done = meshText(null, out.fixed); await meshCheck();
+  lock(false, ''); const done = meshText(null, out.fixed); await meshCheck(true);
   const again = meshText(meshRep.r); meshSay(done + ' Checked again: ' + again[0].toLowerCase() + again.slice(1) + ' "Put the old mesh back" undoes the repair.'); drawAll(); return out.fixed;
 }
 async function meshBack() {
   if (busy || origOn || !meshPrev || meshPrev.id !== D().id) return false; const d = D();
   if (skinHere(d)) return meshSay('The old mesh can only come back before skin is made or painted on the repaired one.'), false;
   lock(true, 'Putting the old mesh back…');
-  try { const buf = meshPrev.buf, g = await parseGlb(buf, true); meshPrev = null; meshRep = null; await meshSwap(d, buf, g); }
+  try { const buf = meshPrev.buf, g = await parseGlb(buf, true); meshPrev = null; meshRep = null; meshBefore = null; await meshSwap(d, buf, g); }
   catch (e) { lock(false, ''); meshSay('The old mesh could not be put back: ' + why(e) + '.'); return false; }
   lock(false, ''); meshSay('The mesh is as it was before the repair.'); drawAll(); return true;
 }
@@ -1351,7 +1400,7 @@ function addBone(name, parent, pickRole) { if (!C || origOn || !C.bones[parent] 
 $('#addBone').onclick = () => { addBone($('#newName').value.trim(), part, $('#newRole').value).then((ok) => { if (ok) $('#newName').value = ''; }); };
 $('#setRole').onclick = () => { const n = part, v = $('#newRole').value, role = v === 'auto' ? autoRole(bname(C.bones[n].parent)) : v; rigOp({ op: 'role', name: n, role }).then((ok) => { if (ok) rigSay(n + ': ' + jobOf(n)); }); };
 $('#autoRig').onclick = () => autoRig();
-$('#meshCheck').onclick = () => meshCheck(); $('#meshFix').onclick = () => meshFix(); $('#meshBack').onclick = () => meshBack(); tog('#meshShow', () => drawMesh()); for (const b of $('#meshFixes').children) tog('[data-k="' + b.dataset.k + '"]');
+$('#meshCheck').onclick = () => meshCheck(); $('#meshFix').onclick = () => meshFix(); $('#meshBack').onclick = () => meshBack(); tog('#meshShow', () => drawMesh()); for (const id of ['#holeEdges', '#speckPct']) $(id).onchange = () => { if (meshRep && meshRep.id === D().id) meshCheck(); };
 $('#addGlb').onclick = () => $('#glbFile').click();
 $('#glbFile').onchange = () => { const f = $('#glbFile').files[0]; $('#glbFile').value = ''; addGlb(f); };
 { const st = $('#stage'); let depth = 0; const isFile = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');

@@ -17,8 +17,9 @@ the walking, rolling and flying were made from the bones, with no keyframes set 
 - **Movement without keyframes.** Feet plant and step, wheels turn at the right speed, wings beat and lift the
   body off the floor, motors spin fans and brushes, and tails and dangling parts follow through.
 - **Checks and repairs the mesh.** Finds holes, faces turned the wrong way, duplicate points, bad triangles, loose
-  specks, broken numbers and normals that point in, shows the open edges, and fixes them in the browser. UVs,
-  colors, skin weights, shape keys and animations stay.
+  specks, broken numbers and normals that point in, shows the open edges, and fixes them in the browser. It can
+  also make all normals smooth or flat and cut the triangle count. UVs, colors, skin weights, shape keys and
+  animations stay.
 - **Fix what it got wrong.** Drag joints, paint skin weights, mark a torn spot and pick what is wrong with it.
 - **Key your own actions** on a timeline, on top of the made movement.
 - **Works with Claude.** Run it as a Claude artifact and Claude can read the models you add and the edits you make.
@@ -38,11 +39,15 @@ your files and edits stay in the browser.
 
 ![The Bones step: a see-through fox with its joints shown as dots](docs/step-1-bones.png)
 
-Before rigging, press **Check the mesh**. It lists what is wrong and draws open edges in red and edges shared by
-three or more triangles in orange. **Repair the mesh** fixes what you leave switched on: merge duplicate points,
-remove triangles with no area or repeated, turn flipped faces (closed parts end up facing out), fill small holes
-with triangles made from the points around them, remove loose specks far from the rest, and fix normals that point
-into the model. Large openings, edges shared by three or more triangles, and surfaces that pass through each other
+Before rigging, press **Check the mesh**. A table lists each kind of problem with its count, and the model shows
+open edges in red and edges shared by three or more triangles in orange. **Repair the mesh** does the fixes you
+leave ticked: merge duplicate points (UV seams stay), remove triangles with no area or repeated, turn flipped faces
+(closed parts end up facing out), fill holes up to 16, 64 (the default) or 256 edges round, or any size, with
+triangles made from the points around them, and remove loose specks under 0.2, 1 (the default), 3 or 10 % of the
+triangles. Normals can be fixed where they point into the model (the default), made all smooth, made all flat or
+left as they are, and **Also reduce triangles to** 75, 50 or 25 % folds away the edges whose loss changes the shape
+least, keeping UV seams and open borders. After a repair the table shows each count before and after. Openings
+bigger than the limit, edges shared by three or more triangles, and surfaces that pass through each other
 are left as they are. The repaired file takes the old one's place; **Put the old mesh back** undoes it. Skin is kept
 for each point, so repair is for the bare mesh: do it before rigging or painting skin. A file whose points have
 broken numbers (not a number, endless) could not open at all, so those points are taken out as it is added.
