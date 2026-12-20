@@ -224,6 +224,46 @@ const rigAndRead = (wheelX) =>
       need(back.bones === r.bones && !back.offered, tag + 'the saved file opens again with the same ' + r.bones + ' bones');
     }
 
+    // a model with faults: checked, repaired, put back, repaired again, then rigged; once rigged, repair is refused
+    {
+      const tag = where + ', mesh repair: ';
+      await add(pg, path.join(__dirname, 'out', 'broken.glb'));
+      const m = await pg.evaluate(async () => {
+        const E = window.__ed, q = (s) => document.querySelector(s), say = () => q('#meshMsg').textContent;
+        E.setMode('mesh');
+        const out = { note: say(), offered: !q('#fixRow').hidden && !q('#pMesh').hidden && q('#pBone').hidden && q('#mMesh').getAttribute('aria-selected') === 'true' };
+        const r1 = await E.meshCheck();
+        out.found = r1 && { flipped: r1.flippedFaces, holes: r1.holesFillable, specks: r1.specks, dup: r1.duplicatePoints, normals: r1.normalsTurned };
+        out.lines = r1 ? r1.lines.open.length / 6 : -1;
+        const f1 = await E.meshFix();
+        out.fixed = f1 && f1.partsWritten;
+        out.clean = E.meshRep && E.meshRep.r.flippedFaces + E.meshRep.r.openEdges + E.meshRep.r.specks + E.meshRep.r.duplicatePoints === 0;
+        const sum = [...q('#meshTable').tBodies[0].rows].find((tr) => tr.cells[0].textContent === 'To look at');
+        out.table = sum && [sum.cells[1].textContent, sum.cells[2].textContent];
+        out.back = await E.meshBack();
+        const r2 = await E.meshCheck();
+        out.faultsBack = r2 && r2.flippedFaces === r1.flippedFaces && r2.holesFillable === r1.holesFillable;
+        // fewer triangles too: half, and the result still whole
+        q('#meshOpts input[data-k="reduce"]').checked = true; q('#reducePct').value = '0.5';
+        const f2 = await E.meshFix();
+        out.reduced = f2 && [f2.trianglesBefore, f2.trianglesAfter, E.meshRep.r.openEdges + E.meshRep.r.flippedFaces + E.meshRep.r.zeroAreaTriangles];
+        await E.meshBack(); q('#meshOpts input[data-k="reduce"]').checked = false;
+        await E.meshFix();
+        out.rigged = await E.autoRig();
+        await E.meshFix();
+        out.refused = /before it has skin/.test(say());
+        return out;
+      });
+      need(/broken numbers/.test(m.note), tag + 'a point with broken numbers is taken out when the file is added, and it opens');
+      need(m.offered && m.found && m.found.flipped === 5 && m.found.holes === 1 && m.found.specks === 1 && m.found.dup === 1 && m.found.normals === 2, tag + 'the check finds the faults (' + JSON.stringify(m.found) + ')');
+      need(m.lines === 4, tag + 'the open edges are drawn (' + m.lines + ')');
+      need(m.fixed > 0 && m.clean, tag + 'the repair fixes them, and a check after it finds none');
+      need(m.table && +m.table[0] > 0 && m.table[1] === '0', tag + 'the problems table shows them before and none after (' + m.table + ')');
+      need(m.reduced && m.reduced[1] <= m.reduced[0] * 0.55 && m.reduced[2] === 0, tag + 'reducing to half leaves a whole surface (' + m.reduced + ')');
+      need(m.back && m.faultsBack, tag + '"Put the old mesh back" brings the old mesh back');
+      need(m.rigged && m.refused, tag + 'the repaired model rigs, and a repair after rigging is refused');
+    }
+
     // one Undo takes a whole auto-rig back
     await add(pg, path.join(ROOT, 'samples', 'fox.glb'));
     const u = await pg.evaluate(async () => {

@@ -16,6 +16,10 @@ the walking, rolling and flying were made from the bones, with no keyframes set 
   limbs.
 - **Movement without keyframes.** Feet plant and step, wheels turn at the right speed, wings beat and lift the
   body off the floor, motors spin fans and brushes, and tails and dangling parts follow through.
+- **Checks and repairs the mesh.** Finds holes, faces turned the wrong way, duplicate points, bad triangles, loose
+  specks, broken numbers and normals that point in, shows the open edges, and fixes them in the browser. It can
+  also make all normals smooth or flat and cut the triangle count. UVs, colors, skin weights, shape keys and
+  animations stay.
 - **Fix what it got wrong.** Drag joints, paint skin weights, mark a torn spot and pick what is wrong with it.
 - **Key your own actions** on a timeline, on top of the made movement.
 - **Works with Claude.** Run it as a Claude artifact and Claude can read the models you add and the edits you make.
@@ -28,6 +32,23 @@ the walking, rolling and flying were made from the bones, with no keyframes set 
 
 The page loads three.js 0.169 from jsDelivr, so it needs a network connection. Used this way, nothing is uploaded:
 your files and edits stay in the browser.
+
+## Before the steps: Mesh
+
+![The Mesh step: a sphere repaired, with each problem counted before and after](docs/mesh.png)
+
+For a GLB you added, open **Mesh** and press **Check the mesh**. A table lists each kind of problem with its
+count, and the model shows open edges in red and edges shared by three or more triangles in orange. **Repair the mesh** does the fixes you
+leave ticked: merge duplicate points (UV seams stay), remove triangles with no area or repeated, turn flipped faces
+(closed parts end up facing out), fill holes up to 16, 64 (the default) or 256 edges round, or any size, with
+triangles made from the points around them, and remove loose specks under 0.2, 1 (the default), 3 or 10 % of the
+triangles. Normals can be fixed where they point into the model (the default), made all smooth, made all flat or
+left as they are, and **Also reduce triangles to** 75, 50 or 25 % folds away the edges whose loss changes the shape
+least, keeping UV seams and open borders. After a repair the table shows each count before and after. Openings
+bigger than the limit, edges shared by three or more triangles, and surfaces that pass through each other
+are left as they are. The repaired file takes the old one's place; **Put the old mesh back** undoes it. Skin is kept
+for each point, so repair is for the bare mesh: do it before rigging or painting skin. A file whose points have
+broken numbers (not a number, endless) could not open at all, so those points are taken out as it is added.
 
 ## The three steps
 
@@ -125,12 +146,14 @@ python3 build.py
 ```
 
 - `src/template.html`: the page and the editor.
+- `src/repair.mjs`: checks a GLB's meshes and repairs them, on the file's own data. No drawing code.
 - `src/shape.mjs`: reads a bare model's shape and proposes a skeleton. Points in, joints out, no drawing code.
 - `src/proc.mjs`: the movement (planted feet, wheels, wing beats, flight height, parts a motor turns such as brushes and fans, springs, ragdoll). It can be used on its own in
   a three.js project to move a model the editor rigged.
 
-The checks open the page in a headless browser, rig each sample model, walk it, save it, validate the saved file
-and open it again, once as a plain page and once with Claude's storage stood in:
+The checks build a model with every fault the repair should find and repair it, then open the page in a headless
+browser, rig each sample model, walk it, save it, validate the saved file and open it again, and repair the faulty
+model there, once as a plain page and once with Claude's storage stood in:
 
 ```sh
 npm install
